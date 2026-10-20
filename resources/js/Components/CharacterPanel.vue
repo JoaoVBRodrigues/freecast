@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import axios from 'axios';
-import { onMounted, ref, watch } from 'vue';
+import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
+import DndCharacterSheet from '@/Components/DndCharacterSheet.vue';
+import ResourceCounters from '@/Components/ResourceCounters.vue';
+import { newDndSheet, type DndSheet, type Resource } from '@/characterSheet';
+import { computed, onMounted, ref, watch } from 'vue';
 
 interface Character {
     id: number; name: string; hp_current: number; hp_max: number; revision: number; can_edit: boolean;
     portrait_url: string | null; notes?: string; attributes?: Array<{ name: string; value: string }>;
-    resources?: Array<{ name: string; current: number; max: number }>;
+    resources?: Resource[]; sheet_data?: DndSheet | Record<string, never>;
     assigned_user_id?: number | null; portrait_asset_id?: number | null; is_public?: boolean;
 }
 interface Participant { id: string; character_id: number; name: string; initiative: number }
@@ -20,6 +24,11 @@ const emit = defineEmits<{ changed: [] }>();
 const characters = ref<Character[]>([]);
 const combat = ref<Combat>({ revision: 1, active: false, round: 0, active_id: null, participants: [] });
 const draft = ref<Character | null>(null);
+const dndSheet = computed(() => draft.value?.sheet_data?.template === 'dnd5' ? draft.value.sheet_data as DndSheet : null);
+function selectTemplate(event: Event) {
+    if (!draft.value || !draft.value.can_edit) return;
+    draft.value.sheet_data = (event.target as HTMLSelectElement).value === 'dnd5' ? newDndSheet() : {};
+}
 const error = ref('');
 const busy = ref(false);
 const combatCharacter = ref<number | null>(null);
@@ -55,7 +64,7 @@ watch(() => props.version, refresh);
 function open(character?: Character) {
     draft.value = character ? JSON.parse(JSON.stringify(character)) : {
         id: 0, name: '', hp_current: 0, hp_max: 0, revision: 1, can_edit: true,
-        portrait_url: null, notes: '', attributes: [], resources: [], assigned_user_id: null, portrait_asset_id: null, is_public: false,
+        portrait_url: null, notes: '', attributes: [], resources: [], assigned_user_id: null, portrait_asset_id: null, is_public: false, sheet_data: {},
     };
     error.value = '';
 }
@@ -83,6 +92,7 @@ async function save() {
     if (!c) return;
     const fields: Record<string, unknown> = { action: c.id ? 'update' : 'create', character_id: c.id || undefined, expected_revision: c.revision,
         name: c.name, notes: c.notes, attributes: c.attributes, resources: c.resources, hp_current: c.hp_current, hp_max: c.hp_max };
+    if (c.sheet_data !== undefined) fields.sheet_data = c.sheet_data;
     if (props.canManage) Object.assign(fields, { assigned_user_id: c.assigned_user_id, portrait_asset_id: c.portrait_asset_id, is_public: c.is_public });
     if (await send('personagens/comandos', fields)) draft.value = null;
 }
@@ -113,23 +123,31 @@ function combatCommand(action: string, extra: Record<string, unknown> = {}) {
             </article>
             <small v-if="!characters.length">Nenhum personagem visível.</small>
         </div>
+        <WorkspaceDialog :open="Boolean(draft)" :wide="Boolean(dndSheet)" :title="draft?.id ? 'Ficha do personagem' : 'Novo personagem'" @close="draft = null">
         <form v-if="draft" class="character-form" @submit.prevent="save">
-            <strong>{{ draft.id ? 'Ficha' : 'Novo personagem' }}</strong>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <label v-if="draft.can_edit && (!draft.id || !dndSheet)">Modelo da ficha<select :value="dndSheet ? 'dnd5' : 'basic'" aria-label="Modelo da ficha" @change="selectTemplate"><option value="basic">Ficha básica</option><option value="dnd5">D&D 5e</option></select></label>
+            <p v-if="draft.id && draft.can_edit && !dndSheet" class="sheet-hint">Escolher D&D 5e acrescenta suas seções vazias. Nome, PV, anotações, atributos e recursos existentes são preservados.</p>
+            <template v-if="!dndSheet || !draft.can_edit">
             <label>Nome do personagem<input v-model="draft.name" :disabled="!draft.can_edit" required maxlength="100" /></label>
             <div class="character-pv"><label>PV atual<input v-model.number="draft.hp_current" :disabled="!draft.can_edit" type="number" min="0" :max="draft.hp_max" /></label><label>PV máximo<input v-model.number="draft.hp_max" :disabled="!draft.can_edit" type="number" min="0" max="1000000" /></label></div>
+            </template>
+            <p v-if="!draft.can_edit" class="sheet-hint">Resumo público. Apenas mestre e jogador autorizado podem abrir os dados da ficha.</p>
             <template v-if="draft.can_edit">
-                <label>Anotações privadas<textarea v-model="draft.notes" maxlength="20000" /></label>
+                <DndCharacterSheet v-if="dndSheet" :sheet="dndSheet" :character="draft" />
+                <label v-else>Anotações privadas<textarea v-model="draft.notes" maxlength="20000" /></label>
                 <template v-if="canManage">
                     <label>Jogador responsável<select v-model="draft.assigned_user_id"><option :value="null">Sem atribuição</option><option v-for="m in members?.filter(m => !m.role || m.role === 'player')" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                     <label>Retrato da biblioteca<select v-model="draft.portrait_asset_id"><option :value="null">Sem retrato</option><option v-for="a in assets" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
                     <label><input v-model="draft.is_public" type="checkbox" /> Nome e PV visíveis à mesa</label>
                 </template>
-                <fieldset><legend>Atributos</legend><div v-for="(a, i) in draft.attributes" :key="i" class="character-pv"><input v-model="a.name" aria-label="Nome do atributo" required maxlength="60" /><input v-model="a.value" aria-label="Valor do atributo" required maxlength="200" /><button type="button" @click="draft.attributes?.splice(i, 1)">×</button></div><button type="button" @click="draft.attributes?.push({ name: '', value: '' })">Adicionar atributo</button></fieldset>
-                <fieldset><legend>Recursos</legend><div v-for="(r, i) in draft.resources" :key="i"><input v-model="r.name" aria-label="Nome do recurso" required maxlength="60" /><div class="character-pv"><input v-model.number="r.current" type="number" min="0" :max="r.max" aria-label="Recurso atual" /><input v-model.number="r.max" type="number" min="0" max="1000000" aria-label="Recurso máximo" /><button type="button" @click="draft.resources?.splice(i, 1)">×</button></div></div><button type="button" @click="draft.resources?.push({ name: '', current: 0, max: 0 })">Adicionar recurso</button></fieldset>
-                <button :disabled="busy">Salvar personagem</button><button v-if="canManage && draft.id" type="button" :disabled="busy" @click="remove(draft)">Remover personagem</button>
+                <fieldset v-if="!dndSheet || draft.attributes?.length"><legend>{{ dndSheet ? 'Atributos textuais da ficha básica' : 'Atributos' }}</legend><div v-for="(a, i) in draft.attributes" :key="i" class="character-pv"><input v-model="a.name" aria-label="Nome do atributo" required maxlength="60" /><input v-model="a.value" aria-label="Valor do atributo" required maxlength="200" /><button type="button" :aria-label="`Remover atributo ${i + 1}`" @click="draft.attributes?.splice(i, 1)">×</button></div><button type="button" @click="draft.attributes?.push({ name: '', value: '' })">Adicionar atributo</button></fieldset>
+                <ResourceCounters v-if="!dndSheet" :resources="draft.resources ?? []" />
+                <div class="character-form-actions"><button :disabled="busy">Salvar personagem</button><button v-if="canManage && draft.id" type="button" :disabled="busy" @click="remove(draft)">Remover personagem</button><button type="button" @click="draft = null">Fechar ficha</button></div>
             </template>
-            <button type="button" @click="draft = null">Fechar ficha</button>
+            <button v-if="!draft.can_edit" type="button" @click="draft = null">Fechar ficha</button>
         </form>
+        </WorkspaceDialog>
         <hr />
         <header><strong>Combate · Rodada {{ combat.round }}</strong><span>{{ combat.active ? 'Em andamento' : 'Encerrado' }}</span></header>
         <ol class="combat-list"><li v-for="p in combat.participants" :key="p.id" :class="{ active: p.id === combat.active_id }"><strong v-if="p.id === combat.active_id">▶ </strong>{{ p.name }} · {{ p.initiative }}<template v-if="canManage"><input :value="p.initiative" type="number" :aria-label="`Iniciativa de ${p.name}`" @change="combatCommand('initiative', { participant_id: p.id, initiative: Number(($event.target as HTMLInputElement).value) })" /><button :disabled="busy" @click="combatCommand('remove', { participant_id: p.id })">Remover</button></template></li></ol>
@@ -150,6 +168,7 @@ header, .character-pv { display: flex; align-items: center; gap: 5px; justify-co
 .character-list img { width: 24px; height: 24px; object-fit: cover; }
 .character-list meter { width: 100%; height: 6px; }
 .character-form { margin: 6px 0; padding: 6px; background: #282828; }
+.character-form-actions { position: sticky; bottom: -16px; z-index: 2; display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 0; background: #303030; border-top: 1px solid #666; }
 label { display: block; margin: 4px 0; }
 input:not([type=checkbox]), textarea, select { display: block; width: 100%; min-width: 0; padding: 3px; font-size: 11px; background: #222; color: #ddd; border: 1px solid #555; }
 .character-pv > * { min-width: 0; flex: 1; } button { padding: 3px 5px; border: 1px solid #555; background: #3b3b3b; margin: 2px; } button:disabled { opacity: .5; } fieldset { border: 1px solid #444; padding: 4px; margin: 4px 0; } .active { color: #f5bc62; } .combat-list input { display: inline-block; width: 48px; } .combat-actions { display: flex; flex-wrap: wrap; gap: 3px; } .combat-actions select { flex: 1; } .combat-actions input { width: 58px; } [role=alert] { color: #ffb8a3; }

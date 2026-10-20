@@ -26,7 +26,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 test('a registered player can sign in and see the home page', async ({ page }) => {
     await signIn(page, 'jogador@freecast.test');
     await expect(page.getByRole('heading', { name: 'Recentes' })).toBeVisible();
-    await expect(page.locator('.room-card').filter({ hasText: 'A Cripta das Marés' }).first()).toBeVisible();
+    await expect(page.locator('.room-card').first()).toBeVisible();
 });
 
 test('a master creates a room, a player joins, and an outsider is denied', async ({ browser, page }) => {

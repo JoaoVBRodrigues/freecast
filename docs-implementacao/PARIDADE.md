@@ -1,5 +1,7 @@
 # Paridade visual e funcional
 
+> Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
+
 ## Parte 4D — inspeção integrada e acabamento
 
 Capturas Playwright finais próprias, inspecionadas com conteúdo sintético:

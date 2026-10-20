@@ -1,3 +1,4 @@
+import { openNewMap, openUpload, openImport, toggleMapOptions, chooseMapTool, ensureMapOptions } from './video-ui';
 import {test, expect, type Page} from '@playwright/test';
 import path from 'node:path';
 import {waitForLoginResponse} from './csrf-diagnostics';
@@ -23,7 +24,7 @@ async function api(p: Page, url: string, body?: Record<string, unknown>, method 
     }, {url, body, method, csrf});
 }
 async function gesture(p: Page, name: string, a: number[], b: number[]) {
-    await p.getByRole('button', {name, exact: true}).click();
+    await chooseMapTool(p, name);
     await drag(p, a, b);
 }
 async function drag(p: Page, a: number[], b: number[]) {
@@ -68,27 +69,29 @@ test('4D: one integrated session with import, sheets, tokens, chat, tools, fog a
         players[1].on('websocket', s => s.on('framereceived', f => traffic.push(String(f.payload))));
         await players[1].reload();
         await master.goto(library);
-        await master.getByLabel('Nome do recurso').fill('Token integrado');
+        await openUpload(master); await master.getByLabel('Nome do recurso').fill('Token integrado');
         await master.getByLabel('Tipo de recurso').selectOption('token');
         await master.locator('input[type=file]').setInputFiles({name: 'token.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==', 'base64')});
         await master.getByRole('button', {name: 'Enviar', exact: true}).click();
         await expect(master.locator('.asset-library-card')).toHaveCount(1);
-        await master.getByRole('button', {name: 'Importar dd2vtt', exact: true}).click();
+        await openImport(master);
         await master.getByLabel('Arquivo dd2vtt', {exact: true}).setInputFiles(path.resolve('tests/Fixtures/dd2vtt/geometria.dd2vtt'));
         await master.getByRole('button', {name: 'Validar e preparar prévia'}).click();
         await expect(master.getByTestId('dd2vtt-preview')).toContainText('1 paredes · 1 portais · 1 luzes');
         await expect(master.getByRole('button', {name: 'Confirmar importação e abrir novo mapa'})).toBeEnabled();
+        const importConfirmation = master.waitForResponse(r => r.url().endsWith('/confirmar') && r.request().method() === 'POST');
         await master.getByRole('button', {name: 'Confirmar importação e abrir novo mapa'}).click();
-        await expect(master.locator('.map-editor-page')).toBeVisible();
+        expect((await importConfirmation).status()).toBe(200);
+        await expect(master.locator('.map-editor-page')).toBeVisible({ timeout: 15_000 });
         const map = new URL(master.url()).pathname, tools = `${map}/ferramentas`;
         let state = (await api(master, map)).body.props;
         expect(state.map).toMatchObject({width: 200, height: 200, cell_size: 50, fog_enabled: true});
         expect(state.import_details.walls).toHaveLength(1);
         expect(await master.evaluate(async u => {const r = await fetch(u); const b = await createImageBitmap(await r.blob()); return [r.status, b.width, b.height];}, state.map.background_url)).toEqual([200, 200, 200]);
         expect((await api(master, `${map}/ativar`, {idempotency_key: crypto.randomUUID()})).status).toBe(200);
-        await master.locator('.map-tools summary').click();
+        await toggleMapOptions(master);
         master.once('dialog', d => d.accept());
-        await master.getByRole('button', {name: 'Revelar tudo', exact: true}).click();
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Revelar tudo', exact: true}).click();
         await master.getByRole('button', {name: 'Adicionar token Token integrado ao mapa'}).click();
         await master.locator('.map-object-list button').first().click();
         await master.getByLabel('Jogador autorizado a mover o token').selectOption({label: 'Theo Arantes'});
@@ -160,7 +163,8 @@ test('4D: one integrated session with import, sheets, tokens, chat, tools, fog a
         for (const p of [master, ...players]) await expect(p.locator('.map-editor-page')).toHaveAttribute('data-drawing-count', '1');
         state = (await api(master, map)).body.props;
         await master.getByTestId(`drawing-select-${state.drawings[0].id}`).click();
-        await master.getByRole('button', {name: 'Remover desenho'}).click();
+        await toggleMapOptions(master);
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Remover desenho'}).click();
         for (const p of players) await expect(p.locator('.map-editor-page')).toHaveAttribute('data-drawing-count', '0');
         await gesture(master, 'Ocultar região', [0,0], [127,127]);
         for (const p of players) {

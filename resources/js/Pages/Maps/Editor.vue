@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MapToolsControls from '@/Components/MapToolsControls.vue';
+import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import MapToolsOverlay from '@/Components/MapToolsOverlay.vue';
 import { useMapTools, type Drawing, type ToolMap } from '@/composables/useMapTools';
 import CharacterPanel from '@/Components/CharacterPanel.vue';
@@ -8,7 +9,7 @@ import type { MapAsset, MapLayer, MapObject } from '@/types/maps';
 import { screenToWorld, snapWorldPointToGrid, worldToScreen, zoomAtPoint, type Camera, type Point } from '@/mapCoordinates';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
-import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Grid2X2, LockKeyhole, LockKeyholeOpen, MapPinned, Minus, Move, Plus, Scan, Trash2, Unlock, UserRound, ZoomIn, ZoomOut } from '@lucide/vue';
+import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Grid2X2, LockKeyhole, LockKeyholeOpen, MapPinned, Minus, Move, Plus, Scan, Settings2, Trash2, Unlock, UserRound, ZoomIn, ZoomOut } from '@lucide/vue';
 import Konva from 'konva';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue';
 import type { VueKonvaRef } from 'vue-konva';
@@ -99,6 +100,9 @@ const eventCursors = reactive({ room: 0, masters: 0, user: 0 });
 const receivedEvents = new Set<string>();
 
 const localCameraKey = computed(() => `freecast:map-camera:${props.user_id}:${props.map.id}`);
+const inspectorOpen = ref(window.innerWidth < 1200);
+const propertiesOpen = ref(false);
+const propertySection = ref<'layout' | 'background'>('layout');
 const worldGroupConfig = computed(() => ({
     x: camera.x,
     y: camera.y,
@@ -677,9 +681,11 @@ watch(() => props.map.id, async () => {
                 <button type="button" aria-label="Enquadrar mapa" title="Enquadrar mapa" @click="fitMap">
                     <Scan :size="14" />
                 </button>
+                <button type="button" aria-label="Propriedades e itens do mapa" title="Propriedades e itens do mapa" :aria-expanded="inspectorOpen" @click="inspectorOpen = !inspectorOpen"><Settings2 :size="15" /></button>
+                <button v-if="can_manage" type="button" aria-label="Propriedades do tabuleiro" title="Propriedades do tabuleiro" @click="propertiesOpen = true"><Grid2X2 :size="15" /></button>
             </header>
 
-            <div class="map-editor-workspace">
+            <div class="map-editor-workspace" :class="{ 'map-inspector-closed': !inspectorOpen }">
                 <div class="map-canvas-column">
                     <MapToolsControls v-model:tool="tool" v-model:color="drawingColor" v-model:width="drawingWidth" v-model:scale="distanceScale" v-model:unit="distanceUnit" :measurement="measurement" :can-manage="can_manage" :fog-enabled="map.fog_enabled" :busy="toolBusy" :selected="selectedDrawing" :can-delete="Boolean(drawings.find(d => d.id === selectedDrawing)?.can_delete)" :error="toolError" @fog="tools.fog" @remove="tools.remove" @cancel="tools.cancel" @scale="tools.command({ action:'scale',distance_scale:distanceScale,distance_unit:distanceUnit })" />
                     <div class="map-canvas-caption">
@@ -779,7 +785,7 @@ watch(() => props.map.id, async () => {
                     <p v-if="editorError" class="field-error" role="alert">{{ editorError }}</p>
                 </div>
 
-                <aside class="map-inspector" aria-label="Propriedades do mapa e camadas">
+                <aside v-show="inspectorOpen" class="map-inspector" aria-label="Propriedades do mapa e camadas">
                     <section v-if="can_manage && import_details" class="map-inspector-section" data-testid="import-details">
                         <details><summary>Dados importados dd2vtt (somente mestre)</summary>
                             <p>{{ import_details.counts.walls }} paredes · {{ import_details.counts.portals }} portais · {{ import_details.counts.lights }} luzes</p>
@@ -846,36 +852,7 @@ watch(() => props.map.id, async () => {
                         <p class="map-inspector-hint">A ordem e visibilidade das camadas são compartilhadas com a mesa.</p>
                     </section>
 
-                    <section v-if="can_manage" class="map-inspector-section">
-                        <header><h2>Fundo e grade</h2></header>
-                        <label class="map-setting-field">
-                            <span>Imagem de fundo</span>
-                            <select :value="settings.background_asset_id ?? ''" aria-label="Imagem de fundo" @change="changeBackground">
-                                <option value="">Grade vazia</option>
-                                <option v-for="asset in backgroundAssets" :key="asset.id" :value="asset.id">{{ asset.name }}</option>
-                            </select>
-                        </label>
-                        <div class="map-grid-color-row">
-                            <label><span>Cor da grade</span><input v-model="settings.grid_color" aria-label="Cor da grade" type="color" @change="patchMap({ grid_color: settings.grid_color })" /></label>
-                            <label><span>Opacidade</span><input v-model.number="settings.grid_opacity" aria-label="Opacidade da grade" type="number" min="0.05" max="1" step="0.05" @change="patchMap({ grid_opacity: settings.grid_opacity })" /></label>
-                        </div>
-                        <label class="map-setting-field">
-                            <span>Tamanho da célula ({{ settings.cell_size }} px)</span>
-                            <input v-model.number="settings.cell_size" aria-label="Tamanho da célula do mapa" type="range" min="8" max="256" step="1" @change="patchMap({ cell_size: settings.cell_size })" />
-                        </label>
-                        <label class="map-setting-field">
-                            <span>Dimensões do mundo (px)</span>
-                            <div class="map-size-inputs">
-                                <input v-model.number="settings.width" aria-label="Largura do mundo" type="number" min="200" max="8000" step="50" @change="patchMap({ width: settings.width })" />
-                                <span>×</span>
-                                <input v-model.number="settings.height" aria-label="Altura do mundo" type="number" min="200" max="8000" step="50" @change="patchMap({ height: settings.height })" />
-                            </div>
-                        </label>
-                        <label class="map-grid-toggle">
-                            <input v-model="settings.grid_enabled" type="checkbox" @change="patchMap({ grid_enabled: settings.grid_enabled })" />
-                            Mostrar grade
-                        </label>
-                    </section>
+
 
                     <section v-if="can_manage" class="map-inspector-section">
                         <header>
@@ -982,6 +959,42 @@ watch(() => props.map.id, async () => {
                         Uma imagem de token autorizada não pôde ser carregada.
                     </p>
                 </aside>
+                    <WorkspaceDialog :open="propertiesOpen" title="Propriedades do tabuleiro" @close="propertiesOpen = false">
+                    <section v-if="can_manage" class="map-inspector-section">
+                        <nav class="library-actions" aria-label="Seções das propriedades">
+                            <button class="button-secondary button-small" :aria-pressed="propertySection === 'layout'" @click="propertySection = 'layout'">Layout</button>
+                            <button class="button-secondary button-small" :aria-pressed="propertySection === 'background'" @click="propertySection = 'background'">Imagem de fundo</button>
+                        </nav>
+                        <label v-show="propertySection === 'background'" class="map-setting-field">
+                            <span>Imagem de fundo</span>
+                            <select :value="settings.background_asset_id ?? ''" aria-label="Imagem de fundo" @change="changeBackground">
+                                <option value="">Grade vazia</option>
+                                <option v-for="asset in backgroundAssets" :key="asset.id" :value="asset.id">{{ asset.name }}</option>
+                            </select>
+                        </label>
+                        <div v-show="propertySection === 'layout'" class="map-grid-color-row">
+                            <label><span>Cor da grade</span><input v-model="settings.grid_color" aria-label="Cor da grade" type="color" @change="patchMap({ grid_color: settings.grid_color })" /></label>
+                            <label><span>Opacidade</span><input v-model.number="settings.grid_opacity" aria-label="Opacidade da grade" type="number" min="0.05" max="1" step="0.05" @change="patchMap({ grid_opacity: settings.grid_opacity })" /></label>
+                        </div>
+                        <label v-show="propertySection === 'layout'" class="map-setting-field">
+                            <span>Tamanho da célula ({{ settings.cell_size }} px)</span>
+                            <input v-model.number="settings.cell_size" aria-label="Tamanho da célula do mapa" type="range" min="8" max="256" step="1" @change="patchMap({ cell_size: settings.cell_size })" />
+                        </label>
+                        <label v-show="propertySection === 'layout'" class="map-setting-field">
+                            <span>Dimensões do mundo (px)</span>
+                            <div class="map-size-inputs">
+                                <input v-model.number="settings.width" aria-label="Largura do mundo" type="number" min="200" max="8000" step="50" @change="patchMap({ width: settings.width })" />
+                                <span>×</span>
+                                <input v-model.number="settings.height" aria-label="Altura do mundo" type="number" min="200" max="8000" step="50" @change="patchMap({ height: settings.height })" />
+                            </div>
+                        </label>
+                        <label v-show="propertySection === 'layout'" class="map-grid-toggle">
+                            <input v-model="settings.grid_enabled" type="checkbox" @change="patchMap({ grid_enabled: settings.grid_enabled })" />
+                            Mostrar grade
+                        </label>
+                        <p class="map-inspector-hint">Alterações são salvas ao editar cada controle.</p>
+                    </section>
+                    </WorkspaceDialog>
             </div>
         </section>
     </AppLayout>

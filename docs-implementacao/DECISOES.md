@@ -1,5 +1,7 @@
 # Decisões de implementação
 
+> Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
+
 ## Revisão integrada 4D — estado atual
 
 A validação HTTP comprovou aceitação de PNG com CRC correto e pixels inválidos. Prévia e confirmação agora exigem decode real GD PNG/WebP, inclusive para prévias legadas. O decode usa subprocesso PHP CLI sem bootstrap/banco/escrita, 256 MiB/15s, e recusa falha/timeout/decoder ausente sem fallback. Um WebP inválido provocou fatal nativo no GD; o isolamento contém essa falha. Em Apache, Symfony filtrava PHP_INI_SCAN_DIR herdado; o decoder o transmite explicitamente ao filho. O helper por processo não edita php.ini global. Detalhes em IMPORTACAO-DD2VTT.md.

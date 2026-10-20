@@ -34,6 +34,7 @@ class RoomCharacterData
             $data += [
                 'notes' => $character->notes, 'attributes' => $character->attributes,
                 'resources' => $character->resources, 'assigned_user_id' => $character->assigned_user_id,
+                'sheet_data' => $character->sheet_data ?: (object) [],
                 'portrait_asset_id' => $character->portrait_asset_id, 'is_public' => $character->is_public,
             ];
         }

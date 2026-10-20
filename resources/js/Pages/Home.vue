@@ -10,6 +10,7 @@ defineProps<{
     recent: RoomSummary[];
     favorites: RoomSummary[];
     owned: RoomSummary[];
+    counts: Record<string, number>;
 }>();
 
 const actions = [
@@ -51,10 +52,10 @@ const actions = [
                         <div class="featured-copy">
                             <span class="eyebrow"><Sparkles :size="12" /> MESA EM DESTAQUE</span>
                             <h3>{{ featured.title }}</h3>
-                            <p class="featured-system">{{ featured.system }} · {{ featured.member_count }} jogadores</p>
+                            <p class="featured-system">{{ featured.system }} · {{ featured.member_count }} membros cadastrados</p>
                             <p class="featured-description">{{ featured.description }}</p>
                             <div class="featured-footer">
-                                <span><span class="status-dot"></span> {{ featured.owner_name }}</span>
+                                <span>{{ featured.owner_name }}</span>
                                 <RoomCard :room="featured" compact />
                             </div>
                         </div>
@@ -77,7 +78,7 @@ const actions = [
 
             <section class="home-section card-section">
                 <div class="section-heading">
-                    <div><h2>Recentes</h2><span>Mesas que você visitou</span></div>
+                    <div><h2>Recentes <small>{{ counts.recentes }}</small></h2><span>Mesas que você visitou</span></div>
                     <Link class="subtle-link" href="/mesas?section=recentes">Ver recentes <span>›</span></Link>
                 </div>
                 <div v-if="recent.length" class="room-card-grid">
@@ -88,7 +89,7 @@ const actions = [
 
             <section class="home-section card-section">
                 <div class="section-heading">
-                    <div><h2>Favoritas</h2><span>Guardadas para mais tarde</span></div>
+                    <div><h2>Favoritas <small>{{ counts.favoritas }}</small></h2><span>Guardadas para mais tarde</span></div>
                     <Link class="subtle-link" href="/mesas?section=favoritas">Ver favoritas <span>›</span></Link>
                 </div>
                 <div v-if="favorites.length" class="room-card-grid">
@@ -99,8 +100,8 @@ const actions = [
 
             <section class="home-section card-section">
                 <div class="section-heading">
-                    <div><h2>Minhas</h2><span>Mesas que você conduz</span></div>
-                    <Link class="subtle-link" href="/mesas">Ver todas <span>›</span></Link>
+                    <div><h2>Minhas mesas <small>{{ counts.minhas }}</small></h2><span>Mesas que você conduz</span></div>
+                    <Link class="subtle-link" href="/mesas?section=minhas">Ver todas <span>›</span></Link>
                 </div>
                 <div v-if="owned.length" class="room-card-grid">
                     <RoomCard v-for="room in owned" :key="room.id" :room="room" />

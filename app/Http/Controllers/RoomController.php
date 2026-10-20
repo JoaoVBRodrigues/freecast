@@ -12,6 +12,7 @@ use App\Models\RoomMacro;
 use App\Models\RoomAsset;
 use App\Services\ReverbConnectionTerminator;
 use App\Support\RoomCardData;
+use App\Support\RoomCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,20 +33,33 @@ class RoomController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $rooms = Room::query()
-            ->where(function ($query) use ($user) {
-                $query->where('is_public', true)
-                    ->orWhereHas('memberships', fn ($membership) => $membership->where('user_id', $user->id));
-            })
-            ->with(['owner:id,name', 'memberships', 'favorites'])
+        $data = $request->validate([
+            'section' => ['sometimes', 'string', 'in:'.implode(',', RoomCatalog::SECTIONS)],
+            'q' => ['nullable', 'string', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $section = $data['section'] ?? 'online';
+        $search = trim($data['q'] ?? '');
+        $rooms = RoomCatalog::ordered(RoomCatalog::query($user, $section, $search), $user, $section)
+            ->with(RoomCatalog::cardRelations($user))
             ->withCount('members')
-            ->latest()
-            ->get()
-            ->map(fn (Room $room) => RoomCardData::from($room, $user));
+            ->paginate(12)
+            ->appends(['section' => $section, 'q' => $search]);
 
         return Inertia::render('Rooms/Index', [
-            'rooms' => $rooms,
-            'section' => $request->string('section')->toString() ?: 'online',
+            'rooms' => $rooms->getCollection()->map(fn (Room $room) => RoomCardData::from($room, $user)),
+            'section' => $section,
+            'filters' => ['section' => $section, 'q' => $search],
+            'counts' => RoomCatalog::counts($user, $search),
+            'pagination' => [
+                'current_page' => $rooms->currentPage(),
+                'last_page' => $rooms->lastPage(),
+                'per_page' => $rooms->perPage(),
+                'total' => $rooms->total(),
+                'from' => $rooms->firstItem(),
+                'to' => $rooms->lastItem(),
+                'links' => $rooms->linkCollection(),
+            ],
         ]);
     }
 

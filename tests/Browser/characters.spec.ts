@@ -1,3 +1,4 @@
+import { openNewMap, openUpload, openImport, toggleMapOptions } from './video-ui';
 import { expect, test, type Page } from '@playwright/test';
 
 async function signIn(page: Page, email: string) {
@@ -43,12 +44,12 @@ test('4A: sheets, private payloads, linked token, combat and reconnect with thre
         third.on('websocket', socket => socket.on('framereceived', frame => thirdTraffic.push(String(frame.payload))));
         await third.reload();
         await master.goto(`/mesas/${roomId}/mapas`);
-        await master.getByLabel('Nome do recurso').fill('Retrato sintético 4A');
+        await openUpload(master); await master.getByLabel('Nome do recurso').fill('Retrato sintético 4A');
         await master.getByLabel('Tipo de recurso').selectOption('token');
         await master.locator('input[type=file]').setInputFiles({ name: 'portrait.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==', 'base64') });
         await master.getByRole('button', { name: 'Enviar', exact: true }).click();
         await expect(master.locator('.asset-library-card').filter({ hasText: 'Retrato sintético 4A' })).toBeVisible();
-        await master.getByLabel('Nome do mapa').fill('Campo 4A');
+        await openNewMap(master); await master.getByLabel('Nome do mapa').fill('Campo 4A');
         await master.getByRole('button', { name: 'Criar mapa', exact: true }).click();
         await expect(master.getByRole('button', { name: 'Adicionar token Retrato sintético 4A ao mapa' })).toBeVisible();
         await master.getByRole('button', { name: 'Adicionar token Retrato sintético 4A ao mapa' }).click();

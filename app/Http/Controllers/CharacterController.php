@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\{Room, RoomAsset, RoomCharacter, RoomCombat, RoomMapObject, RoomMembership};
 use App\Services\{RoomCharacterData, RoomSyncService};
+use App\Support\CharacterSheet;
 use Illuminate\Http\{JsonResponse, Request};
 use Illuminate\Support\Facades\{Gate, Storage};
 use Illuminate\Support\Str;
@@ -44,11 +45,17 @@ class CharacterController extends Controller
             'attributes.*' => ['array:name,value'],
             'attributes.*.name' => ['required', 'string', 'max:60'],
             'attributes.*.value' => ['required', 'string', 'max:200'],
-            'resources' => ['sometimes', 'array', 'max:20'],
-            'resources.*' => ['array:name,current,max'],
+            'resources' => ['sometimes', 'array', 'list', 'max:20'],
+            'resources.*' => ['array:name,current,max,color,description,roll,rest,reset,reset_value'],
             'resources.*.name' => ['required', 'string', 'max:60'],
             'resources.*.current' => ['required', 'integer', 'between:0,1000000'],
             'resources.*.max' => ['required', 'integer', 'between:0,1000000'],
+            'resources.*.color' => ['sometimes', 'nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'resources.*.description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'resources.*.roll' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'resources.*.rest' => ['sometimes', Rule::in(['none', 'short', 'long'])],
+            'resources.*.reset' => ['sometimes', Rule::in(['none', 'full', 'half_up', 'half_down', 'fixed'])],
+            'resources.*.reset_value' => ['required_if:resources.*.reset,fixed', 'integer', 'between:0,1000000'],
             'hp_current' => ['sometimes', 'integer', 'between:0,1000000'],
             'hp_max' => ['sometimes', 'integer', 'between:0,1000000'],
             'assigned_user_id' => ['sometimes', 'nullable', 'integer'],
@@ -57,6 +64,7 @@ class CharacterController extends Controller
             'token_id' => ['required_if:action,link', 'integer'],
             'token_revision' => ['required_if:action,link', 'integer', 'min:1'],
             'unlink' => ['sometimes', 'boolean'],
+            ...CharacterSheet::rules(),
         ]);
         $key = $input['idempotency_key'];
 
@@ -77,7 +85,11 @@ class CharacterController extends Controller
                 if (in_array($action, ['delete', 'link'])) {
                     Gate::authorize('manage', $room);
                 }
-                $fields = array_intersect_key($input, array_flip(['name', 'notes', 'attributes', 'resources', 'hp_current', 'hp_max', 'assigned_user_id', 'portrait_asset_id', 'is_public']));
+                $fields = array_intersect_key($input, array_flip(['name', 'notes', 'attributes', 'resources', 'sheet_data', 'hp_current', 'hp_max', 'assigned_user_id', 'portrait_asset_id', 'is_public']));
+                if (array_key_exists('sheet_data', $fields)) {
+                    $fields['sheet_data'] = CharacterSheet::normalize($fields['sheet_data']);
+                    if ($fields['sheet_data'] === []) $fields['sheet_data'] = (object) [];
+                }
                 if (array_key_exists('notes', $fields)) $fields['notes'] ??= '';
                 if (! $manager) {
                     abort_if(array_intersect(['assigned_user_id', 'portrait_asset_id', 'is_public'], array_keys($fields)), 403);
@@ -91,6 +103,7 @@ class CharacterController extends Controller
                 abort_if(($fields['hp_current'] ?? $character->hp_current) > ($fields['hp_max'] ?? $character->hp_max), 422, 'PV atual deve estar entre zero e máximo.');
                 foreach ($fields['resources'] ?? [] as $resource) {
                     abort_if($resource['current'] > $resource['max'], 422, 'Recurso atual excede máximo.');
+                    abort_if(array_key_exists('reset_value', $resource) && ($resource['reset'] ?? 'none') !== 'fixed', 422, 'Valor fixo exige política fixed.');
                 }
                 if ($action === 'link') {
                     $token = RoomMapObject::query()->whereKey($input['token_id'])->whereHas('map', fn ($q) => $q->where('room_id', $room->id))->lockForUpdate()->firstOrFail();

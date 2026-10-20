@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import Dd2vttImporter from '@/Components/Dd2vttImporter.vue';
+import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
+import LibraryFolders from '@/Components/LibraryFolders.vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import type { MapAsset, MapFolder, RoomMapSummary } from '@/types/maps';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Copy, FolderPlus, ImagePlus, Map, Pencil, Plus, Trash2 } from '@lucide/vue';
 import axios from 'axios';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useEchoPresence } from '@laravel/echo-vue';
 
 const props = defineProps<{
@@ -27,9 +29,14 @@ const upload = useForm({
 });
 const folderNames = Object.fromEntries(props.folders.map((folder) => [folder.id, folder.name]));
 const activeMapId = ref<number | null>(props.room.active_map_id);
+const mapDialog = ref(false);
+const uploadDialog = ref(false);
+const importDialog = ref(false);
+const selectedFolder = ref<number | null | 'all'>('all');
+const visibleAssets = computed(() => selectedFolder.value === 'all' ? props.assets : props.assets.filter(asset => asset.folder_id === selectedFolder.value));
 
 const submitMap = () => newMap.post(`/mesas/${props.room.id}/mapas`, {
-    onSuccess: () => { newMap.idempotency_key = crypto.randomUUID(); },
+    onSuccess: () => { newMap.idempotency_key = crypto.randomUUID(); mapDialog.value = false; },
 });
 const submitFolder = () => newFolder.post(`/mesas/${props.room.id}/biblioteca/pastas`, {
     preserveScroll: true,
@@ -47,7 +54,7 @@ const removeFolder = (folder: MapFolder) => {
 const submitUpload = () => upload.post(`/mesas/${props.room.id}/biblioteca/recursos`, {
     forceFormData: true,
     preserveScroll: true,
-    onSuccess: () => upload.reset('file', 'name'),
+    onSuccess: () => { upload.reset('file', 'name'); uploadDialog.value = false; },
 });
 const duplicateMap = (map: RoomMapSummary) => router.post(`/mesas/${props.room.id}/mapas/${map.id}/duplicar`, { idempotency_key: crypto.randomUUID() });
 const removeMap = (map: RoomMapSummary) => {
@@ -111,12 +118,18 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                 <Link class="button-secondary button-small" :href="`/mesas/${room.id}`">Conversa</Link>
             </header>
 
-            <Dd2vttImporter v-if="can_manage" :room-id="room.id" />
+            <nav v-if="can_manage" class="library-actions" aria-label="Criar e importar recursos">
+                <button type="button" class="button-primary button-small" @click="mapDialog = true"><Plus :size="14" /> Novo mapa</button>
+                <button type="button" class="button-secondary button-small" @click="uploadDialog = true"><ImagePlus :size="14" /> Enviar imagem</button>
+                <button type="button" class="button-secondary button-small" @click="importDialog = true">Importar .dd2vtt</button>
+            </nav>
+            <WorkspaceDialog :open="importDialog" title="Importar mapa .dd2vtt" @close="importDialog = false"><Dd2vttImporter v-if="can_manage" :room-id="room.id" /></WorkspaceDialog>
             <section class="map-library-section">
                 <div class="map-library-section-heading">
                     <h2>Mapas</h2>
                     <span>{{ maps.length }} mapa(s)</span>
                 </div>
+                <WorkspaceDialog :open="mapDialog" title="Novo mapa" @close="mapDialog = false">
                 <form v-if="can_manage" class="map-create-form" @submit.prevent="submitMap">
                     <label>
                         <span>Nome do mapa</span>
@@ -138,6 +151,8 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                         <Plus :size="13" /> Criar mapa
                     </button>
                 </form>
+                <p v-for="(error, field) in newMap.errors" :key="field" class="field-error" role="alert">{{ error }}</p>
+                </WorkspaceDialog>
                 <div v-if="maps.length" class="map-card-grid">
                     <article v-for="map in maps" :key="map.id" class="map-library-card">
                         <Link class="map-card-preview" :href="`/mesas/${room.id}/mapas/${map.id}`" :aria-label="`Abrir mapa ${map.title}`">
@@ -171,6 +186,7 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                     <h2>Biblioteca de recursos</h2>
                     <span>{{ assets.length }} imagem(ns)</span>
                 </div>
+                <WorkspaceDialog :open="uploadDialog" title="Enviar imagem" @close="uploadDialog = false">
                 <form v-if="can_manage" class="asset-upload-form" @submit.prevent="submitUpload">
                     <label class="asset-file-field">
                         <span>Imagem de mapa ou token</span>
@@ -209,6 +225,8 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                     </button>
                     <p v-if="upload.errors.file" class="field-error">{{ upload.errors.file }}</p>
                 </form>
+                <p v-for="(error, field) in upload.errors" :key="field" class="field-error" role="alert">{{ error }}</p>
+                </WorkspaceDialog>
 
                 <details v-if="can_manage" class="folder-manager">
                     <summary><FolderPlus :size="14" /> Organizar pastas</summary>
@@ -223,8 +241,14 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                     </form>
                 </details>
 
-                <div v-if="assets.length" class="asset-library-grid">
-                    <article v-for="asset in assets" :key="asset.id" class="asset-library-card">
+                <div class="library-browser">
+                <aside aria-label="Pastas da biblioteca" class="library-folder-nav">
+                    <button type="button" :aria-pressed="selectedFolder === 'all'" @click="selectedFolder = 'all'">Todas as imagens</button>
+                    <button type="button" :aria-pressed="selectedFolder === null" @click="selectedFolder = null">Sem pasta</button>
+                    <LibraryFolders :folders="folders" :selected="selectedFolder" @select="selectedFolder = $event" />
+                </aside>
+                <div v-if="visibleAssets.length" class="asset-library-grid">
+                    <article v-for="asset in visibleAssets" :key="asset.id" class="asset-library-card">
                         <img :src="asset.url" :alt="asset.name" />
                         <div>
                             <strong>{{ asset.name }}</strong>
@@ -236,7 +260,8 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                         </button>
                     </article>
                 </div>
-                <div v-else class="map-library-empty">Envie imagens próprias para usar nos mapas.</div>
+                <div v-else class="map-library-empty">{{ assets.length ? 'Esta pasta não contém imagens.' : 'Envie imagens próprias para usar nos mapas.' }}</div>
+                </div>
 
                 <ul v-if="can_manage && folders.length" class="folder-list">
                     <li v-for="folder in folders" :key="folder.id">

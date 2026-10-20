@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet('Prepare', 'Build', 'Serve', 'Reverb', 'Worker', 'Browser', 'Browser4A', 'Browser4B', 'Browser4C', 'Browser4D', 'Visual4D', 'Regression4D', 'CrossMap4B', 'Regression4B', 'Realtime')][string]$Action)
+param([Parameter(Mandatory=$true)][ValidateSet('Prepare', 'Build', 'Serve', 'Reverb', 'Worker', 'Browser', 'Browser4A', 'Browser4B', 'Browser4C', 'Browser4D', 'Visual4D', 'Regression4D', 'CrossMap4B', 'Regression4B', 'Realtime', 'VideoSheet', 'BrowserVideo', 'RegressionVideo', 'RealtimeVideo')][string]$Action)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Use-Part4ATestEnvironment.ps1')
 Set-Location $part4Root
@@ -23,5 +23,9 @@ switch ($Action) {
     'CrossMap4B' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4b-cross-map'; npx.cmd playwright test tests/Browser/map-tools.spec.ts --grep cross-map }
     'Browser4A' { npx.cmd playwright test tests/Browser/characters.spec.ts }
     'Realtime' { npx.cmd playwright test tests/Browser/realtime.spec.ts }
+    'VideoSheet' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-video-sheet'; npx.cmd playwright test tests/Browser/character-sheet.spec.ts }
+    'BrowserVideo' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/paridade-video'; npx.cmd playwright test tests/Browser/parity-video.spec.ts }
+    'RealtimeVideo' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/paridade-video-realtime'; npx.cmd playwright test tests/Browser/realtime.spec.ts }
+    'RegressionVideo' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/paridade-video-regression'; npx.cmd playwright test tests/Browser/rooms.spec.ts tests/Browser/maps.spec.ts tests/Browser/characters.spec.ts tests/Browser/dd2vtt.spec.ts tests/Browser/map-tools.spec.ts tests/Browser/integrated.spec.ts tests/Browser/character-sheet.spec.ts }
 }
 if ($LASTEXITCODE -ne 0) { throw "Action $Action failed." }

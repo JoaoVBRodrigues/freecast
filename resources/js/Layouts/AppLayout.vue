@@ -22,10 +22,12 @@ defineProps<{
 const page = usePage<PageProps>();
 const logout = useForm({});
 const currentPath = computed(() => page.url.split('?')[0]);
+const activeNavigation = (href: string) => href.includes('?') ? page.url === href : currentPath.value === href && !page.url.includes('?');
 
 const navigation = [
     { label: 'Início', href: '/', icon: House },
     { label: 'Mesas online', href: '/mesas', icon: Gamepad2 },
+    { label: 'Minhas mesas', href: '/mesas?section=minhas', icon: BookOpen },
     { label: 'Favoritas', href: '/mesas?section=favoritas', icon: Star },
     { label: 'Perfil', href: '/profile', icon: Settings },
 ];
@@ -33,14 +35,13 @@ const navigation = [
 
 <template>
     <div class="application-shell">
-        <header class="windowbar">
+        <header class="windowbar app-account-bar">
             <Link class="window-brand" href="/" aria-label="Freecast, início">
                 <span class="brand-mark"><Gamepad2 :size="15" /></span>
                 <span>Freecast</span>
                 <span class="window-caption">· mesa virtual</span>
             </Link>
             <div class="window-user">
-                <span class="connection-dot"></span>
                 <span>{{ page.props.auth.user.name }}</span>
                 <button
                     class="window-logout"
@@ -56,13 +57,14 @@ const navigation = [
 
         <div class="application-body">
             <aside class="navigation-rail" aria-label="Navegação principal">
+                <Link class="rail-brand" href="/" title="Freecast" aria-label="Freecast, início"><Gamepad2 :size="28" /></Link>
                 <nav class="rail-links">
                     <Link
                         v-for="item in navigation"
                         :key="item.href"
                         :href="item.href"
                         class="rail-link"
-                        :class="{ 'is-active': currentPath === item.href.split('?')[0] }"
+                        :class="{ 'is-active': activeNavigation(item.href) }"
                         :aria-label="item.label"
                         :title="item.label"
                     >
@@ -80,7 +82,7 @@ const navigation = [
             </aside>
 
             <div class="application-workspace">
-                <nav v-if="currentPath !== '/'" class="tab-strip" aria-label="Abas abertas">
+                <nav class="tab-strip" aria-label="Abas abertas">
                     <Link class="top-tab" :class="{ 'is-current': !roomTitle && currentPath === '/' }" href="/">
                         <House :size="13" />
                         <span>Início</span>
@@ -99,6 +101,7 @@ const navigation = [
                         <Plus :size="16" />
                     </Link>
                     <div class="tab-actions">
+                        <span class="tab-account-name">{{ page.props.auth.user.name }}</span>
                         <slot name="tab-actions" />
                         <Link href="/mesas" aria-label="Explorar mesas" title="Explorar mesas">
                             <Users :size="15" />
@@ -106,6 +109,7 @@ const navigation = [
                         <Link href="/profile" aria-label="Preferências" title="Preferências">
                             <Settings :size="15" />
                         </Link>
+                        <button class="window-logout" type="button" aria-label="Sair da conta" title="Sair da conta" @click="logout.post('/logout')"><LogOut :size="15" /></button>
                     </div>
                 </nav>
 

@@ -40,7 +40,7 @@ const joinRoom = () => {
             <div class="room-card-copy">
                 <strong>{{ room.title }}</strong>
                 <span>{{ room.system }}</span>
-                <small>{{ room.member_count }} {{ room.member_count === 1 ? 'jogador' : 'jogadores' }} na mesa</small>
+                <small>{{ room.member_count }} {{ room.member_count === 1 ? 'membro cadastrado' : 'membros cadastrados' }}</small>
             </div>
         </Link>
         <template v-else>
@@ -53,7 +53,7 @@ const joinRoom = () => {
                 <div class="room-card-copy">
                     <strong>{{ room.title }}</strong>
                     <span>{{ room.system }}</span>
-                    <small>{{ room.member_count }} {{ room.member_count === 1 ? 'jogador' : 'jogadores' }} na mesa</small>
+                    <small>{{ room.member_count }} {{ room.member_count === 1 ? 'membro cadastrado' : 'membros cadastrados' }}</small>
                 </div>
             </div>
         </template>
@@ -69,7 +69,7 @@ const joinRoom = () => {
         </button>
 
         <div class="room-card-status">
-            <span><span class="status-dot"></span>{{ room.owner_name }}</span>
+            <span><Shield :size="12" />{{ room.owner_name }}</span>
             <span v-if="room.requires_password" class="status-lock">
                 <LockKeyhole :size="12" /> Requer senha
             </span>

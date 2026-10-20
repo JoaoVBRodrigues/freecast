@@ -1,3 +1,4 @@
+import { openNewMap, openUpload, openImport, toggleMapOptions } from './video-ui';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
@@ -85,7 +86,7 @@ async function joinRoom(page: Page, roomTitle: string): Promise<void> {
 }
 
 async function uploadToken(page: Page, name: string, color: [number, number, number]): Promise<void> {
-    await page.getByLabel('Imagem de mapa ou token').setInputFiles({
+    await openUpload(page); await page.getByLabel('Imagem de mapa ou token').setInputFiles({
         name: `${name}.png`,
         mimeType: 'image/png',
         buffer: syntheticPng(color),
@@ -245,7 +246,7 @@ test('three participants synchronize maps, chat, rolls, private messages, and re
         const mapLibraryResponse = await masterMap.goto(`/mesas/${roomId}/mapas`);
         expect(mapLibraryResponse?.status()).toBe(200);
         const mapTitle = `Mapa compartilhado ${Date.now()}`;
-        await masterMap.getByLabel('Nome do mapa').fill(mapTitle);
+        await openNewMap(masterMap); await masterMap.getByLabel('Nome do mapa').fill(mapTitle);
         await masterMap.getByLabel('Largura do mapa').fill('1000');
         await masterMap.getByLabel('Altura do mapa').fill('700');
         await masterMap.getByLabel('Tamanho da célula').fill('50');

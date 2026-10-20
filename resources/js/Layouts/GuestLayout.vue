@@ -11,7 +11,7 @@ import { Gamepad2 } from '@lucide/vue';
                     <span class="auth-brand-icon"><Gamepad2 :size="21" /></span>
                     <div><strong>Freecast</strong><span>Seu grupo, sua próxima aventura.</span></div>
                 </div>
-                <slot />
+                <div class="auth-content"><slot /></div>
             </section>
         </main>
     </div>

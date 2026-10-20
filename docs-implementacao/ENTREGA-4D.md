@@ -1,5 +1,7 @@
 # Entrega integrada — Parte 4D
 
+> Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
+
 Esta revisão conclui o recorte jogável das Partes 1–4C, corrigindo problemas encontrados sem acrescentar sistemas. Resultado final: 63 testes backend/597 assertions, sete cenários operacionais, sete cenários browser distintos e build oficial aprovados; serviços de validação encerrados. Reality Checker concluiu revisão somente leitura sem novo bloqueio técnico no escopo. Entrega local concluída; piloto público continua condicionado às ações manuais abaixo. Resultados executados estão no início de [PROGRESSO.md](PROGRESSO.md). As rodadas anteriores são históricas; seus números e pendências descrevem aquele momento.
 
 ## Mestre: primeira sessão

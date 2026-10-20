@@ -1,10 +1,14 @@
 # Freecast
 
+> Revisão por vídeo (20/10/2026): [resultados e limites](docs-implementacao/paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
+
 Mesa virtual independente para jogar RPG com amigos: mesas, biblioteca privada, mapas, conversa em tempo real, dados/macros simples, personagens/PV, combate, régua, desenhos, névoa manual e importação limitada de `.dd2vtt`.
 
 Este workspace usa PostgreSQL `freecast`, em `127.0.0.1:5434`. As migrations 4B/4C foram aplicadas na revisão 4D após backup verificado. Não execute seed para preparar dados reais nem gere outra APP_KEY neste ambiente existente.
 
 ## Abrir agora no Windows
+
+**Pré-requisito desta revisão:** os comandos abaixo iniciam os serviços, mas não aplicam a migration nova da ficha. Antes de criar/salvar personagens no desenvolvimento, revise o backup e a aplicação manual de `database/migrations/2026_10_19_000002_add_character_sheet_data.php`, ainda pendente nesse banco. Só prossiga com essa alteração de schema após autorização do responsável; não execute seed. Consulte [validação e roteiro manual](docs-implementacao/paridade-video/VALIDACAO.md) e [revisão final](docs-implementacao/paridade-video/REVISAO-FINAL.md).
 
 Requisitos: PHP 8.2 com PDO PostgreSQL, Composer, Node 22/npm e Docker Desktop/PostgreSQL 17. A importação exige GD PNG/WebP no servidor e CLI, além de `proc_open`. O helper habilita a DLL já instalada somente neste processo, sem editar o `php.ini` global.
 

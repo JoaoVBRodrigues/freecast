@@ -1,3 +1,4 @@
+import { openNewMap, openUpload, openImport, toggleMapOptions } from './video-ui';
 import { expect, test, type Page } from '@playwright/test';
 import { deflateSync } from 'node:zlib';
 import { waitForLoginResponse } from './csrf-diagnostics';
@@ -78,7 +79,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 }
 
 async function uploadImage(page: Page, name: string, kind: 'background' | 'token', color: [number, number, number]): Promise<void> {
-    await page.getByLabel('Imagem de mapa ou token').setInputFiles({
+    await openUpload(page); await page.getByLabel('Imagem de mapa ou token').setInputFiles({
         name: `${name}.png`,
         mimeType: 'image/png',
         buffer: syntheticPng(color, kind === 'token'),
@@ -93,7 +94,7 @@ async function uploadImage(page: Page, name: string, kind: 'background' | 'token
     await page.getByRole('button', { name: 'Enviar', exact: true }).click();
     await uploadResponse;
     await expect(page.locator('.asset-library-card').filter({ hasText: name })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toBeEnabled();
+    await expect(page.getByRole('dialog', { name: 'Enviar imagem', exact: true })).not.toBeVisible();
 }
 
 async function canvasPoint(page: Page, worldX: number, worldY: number): Promise<{ x: number; y: number }> {
@@ -139,7 +140,7 @@ test('a master persists an uploaded map and three tokens; a player can move only
 
     const mapLibraryResponse = await page.goto(`/mesas/${roomId}/mapas`);
     expect(mapLibraryResponse?.status()).toBe(200);
-    await page.getByLabel('Nome do mapa').fill(mapTitle);
+    await openNewMap(page); await page.getByLabel('Nome do mapa').fill(mapTitle);
     await page.getByLabel('Largura do mapa').fill('1000');
     await page.getByLabel('Altura do mapa').fill('700');
     await page.getByLabel('Tamanho da célula').fill('50');
@@ -159,8 +160,11 @@ test('a master persists an uploaded map and three tokens; a player can move only
         response.request().method() === 'PATCH'
         && new URL(response.url()).pathname === `/mesas/${roomId}/mapas/${mapId}`,
     );
+    await page.getByRole('button', { name: 'Propriedades do tabuleiro', exact: true }).click();
+    await page.getByRole('button', { name: 'Imagem de fundo', exact: true }).click();
     await page.getByLabel('Imagem de fundo').selectOption({ label: 'Fundo sintético' });
     expect((await backgroundResponse).status()).toBeLessThan(400);
+    await page.getByRole('dialog', { name: 'Propriedades do tabuleiro' }).getByRole('button', { name: 'Fechar Propriedades do tabuleiro', exact: true }).click();
     for (const tokenName of ['Token azul', 'Token verde', 'Token dourado']) {
         const objectResponse = page.waitForResponse((response) =>
             response.request().method() === 'POST'

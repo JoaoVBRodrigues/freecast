@@ -220,6 +220,7 @@ useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', apply
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
     if (status === 'connected') { characterVersion.value++; void recoverEvents(); }
+    else onlineMembers.value = [];
 });
 onUnmounted(stopObservingConnection);
 
@@ -542,19 +543,18 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         <div class="participant-details">
                             <strong>{{ member.name }}</strong>
                             <span class="participant-role"><Shield :size="10" /> {{ member.role === 'owner' ? 'Proprietário · Mestre' : 'Mestre' }}</span>
-                            <div class="health-bars"><span></span><span></span><span></span></div>
-                            <small>{{ onlineMembers.includes(member.id) ? 'Conectado agora' : 'Na mesa' }}</small>
+                            <small>{{ onlineMembers.includes(member.id) ? 'Conectado agora' : 'Membro cadastrado' }}</small>
                         </div>
                     </article>
 
                     <div class="participant-group-label players-label"><span>Jogadores</span><i></i></div>
+                    <p v-if="!members.some(member => member.role === 'player')" class="participant-note">Nenhum jogador cadastrado nesta mesa.</p>
                     <article v-for="member in members.filter((item) => item.role === 'player')" :key="member.id" class="participant-card">
                         <span class="participant-avatar">{{ member.name.slice(0, 1) }}</span>
                         <div class="participant-details">
                             <strong>{{ member.name }}</strong>
                             <span class="participant-role">Jogador</span>
-                            <div class="health-bars"><span></span><span></span><span></span></div>
-                            <small>{{ onlineMembers.includes(member.id) ? 'Conectado agora' : 'Na mesa' }}</small>
+                            <small>{{ onlineMembers.includes(member.id) ? 'Conectado agora' : 'Membro cadastrado' }}</small>
                         </div>
                     </article>
 

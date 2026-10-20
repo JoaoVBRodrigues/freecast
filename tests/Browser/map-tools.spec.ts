@@ -1,3 +1,4 @@
+import { openNewMap, openUpload, openImport, toggleMapOptions, chooseMapTool, ensureMapOptions } from './video-ui';
 import { test, expect, type Page } from '@playwright/test';
 
 async function login(page: Page, email: string) {
@@ -26,7 +27,7 @@ async function camera(page: Page) {
     return { x: Number(await root.getAttribute('data-camera-x')), y: Number(await root.getAttribute('data-camera-y')), scale: Number(await root.getAttribute('data-camera-scale')), host };
 }
 async function gesture(page: Page, name: string, a: [number,number], b: [number,number], freehand = false) {
-    await page.getByRole('button', { name, exact: true }).click();
+    await chooseMapTool(page, name);
     const c = await camera(page);
     const screen = ([x,y]: [number,number]) => [c.host.x + 1 + c.x + x*c.scale, c.host.y + 1 + c.y + y*c.scale];
     const [ax,ay] = screen(a), [bx,by] = screen(b);
@@ -54,12 +55,12 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
             await expect(p.getByRole('link',{ name:`Mesa: ${title}` })).toBeVisible();
         }
         await master.goto(`/mesas/${roomId}/mapas`);
-        await master.getByLabel('Nome do recurso').fill('Template sintético');
+        await openUpload(master); await master.getByLabel('Nome do recurso').fill('Template sintético');
         await master.getByLabel('Tipo de recurso').selectOption('token');
         await master.locator('input[type=file]').setInputFiles({ name:'token.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64') });
         await master.getByRole('button',{ name:'Enviar',exact:true }).click();
         await expect(master.locator('.asset-library-card')).toHaveCount(1);
-        await master.getByLabel('Nome do mapa').fill('Campo 4B');
+        await openNewMap(master); await master.getByLabel('Nome do mapa').fill('Campo 4B');
         await master.getByLabel('Largura do mapa').fill('800'); await master.getByLabel('Altura do mapa').fill('600');
         await master.getByRole('button',{ name:'Criar mapa',exact:true }).click();
         await expect(master.locator('.map-editor-page')).toBeVisible();
@@ -80,12 +81,12 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
         await gesture(master,'Régua',[50,50],[200,250]);
         await expect(master.getByTestId('ruler-measurement')).toHaveText('5 células · 7.5 m');
         expect((await props(master,url)).layers.flatMap((l:any)=>l.objects)[0]).toMatchObject({ x:token.x,y:token.y,revision:token.revision });
-        await master.locator('.map-tools summary').click();
+        await toggleMapOptions(master);
         await master.getByLabel('Escala da régua').fill('2'); await master.getByLabel('Unidade da régua').fill('metros');
         await master.getByRole('button',{name:'Salvar escala'}).click();
         await expect(master.getByTestId('ruler-measurement')).toHaveText('5 células · 10 metros');
         await master.keyboard.press('Escape'); await expect(master.getByTestId('ruler-measurement')).not.toContainText('5 células');
-        await master.locator('.map-tools summary').click();
+        await toggleMapOptions(master);
         await master.getByRole('button',{name:'Enquadrar mapa'}).click();
         for (const [i,name] of ['Linha','Retângulo','Elipse','Livre'].entries()) {
             await gesture(master,name,[100+i*50,100],[200+i*50,200],name==='Livre');
@@ -102,7 +103,8 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
         expect((await api(third,toolsUrl,{action:'delete',drawing_id:playerDrawing.id,drawing_revision:1,expected_revision:state.map.revision,idempotency_key:crypto.randomUUID()})).status).toBe(403);
         expect((await api(player,toolsUrl,{action:'delete',drawing_id:masterDrawing.id,drawing_revision:1,expected_revision:state.map.revision,idempotency_key:crypto.randomUUID()})).status).toBe(403);
         await player.getByTestId(`drawing-select-${playerDrawing.id}`).click();
-        await player.getByRole('button',{name:'Remover desenho'}).click();
+        await toggleMapOptions(player);
+        await ensureMapOptions(player); await player.getByRole('button',{name:'Remover desenho'}).click();
         await expect(master.locator('.map-editor-page')).toHaveAttribute('data-drawing-count','4');
         // Fixture character created through existing HTTP contract, preserving 4A UI regression separately.
         const users = state.assignable_members;
@@ -118,8 +120,8 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
         // Keep another live view on the room combat panel.
         const thirdRoom=await contexts[1].newPage(); await thirdRoom.goto(`/mesas/${roomId}`);
         await expect(thirdRoom.locator('.combat-list')).toContainText('HEROI-COBERTO-4B');
-        await master.locator('.map-tools summary').click();
-        await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
+        await toggleMapOptions(master);
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
         await expect(master.locator('.map-editor-page')).toHaveAttribute('data-fog-enabled','true');
         for (const p of [player,third]) {
             await expect(p.getByTestId(`map-object-select-${token.id}`)).toHaveCount(0);
@@ -145,11 +147,11 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
         await expect(third.locator('.map-editor-page')).toBeVisible();
         await expect(third.getByTestId(`map-object-select-${token.id}`)).toHaveCount(0);
         await contexts[0].setOffline(true);
-        master.once('dialog',dialog=>dialog.accept()); await master.getByRole('button',{name:'Revelar tudo',exact:true}).click();
+        master.once('dialog',dialog=>dialog.accept()); await ensureMapOptions(master); await master.getByRole('button',{name:'Revelar tudo',exact:true}).click();
         await expect(third.getByTestId(`map-object-select-${token.id}`)).toBeVisible();
         await contexts[0].setOffline(false);
         await expect(player.getByTestId(`map-object-select-${token.id}`)).toBeVisible({timeout:20000});
-        master.once('dialog',dialog=>dialog.dismiss()); await master.getByRole('button',{name:'Ocultar tudo',exact:true}).click();
+        master.once('dialog',dialog=>dialog.dismiss()); await ensureMapOptions(master); await master.getByRole('button',{name:'Ocultar tudo',exact:true}).click();
         await expect(third.getByTestId(`map-object-select-${token.id}`)).toBeVisible();
         state=await props(master,url);
         const cmd={action:'fog',mode:'cover_all',confirmed:true,expected_revision:state.map.revision,idempotency_key:crypto.randomUUID()};
@@ -192,12 +194,12 @@ test('4B cross-map: covered representation on B purges sheet name and PV from op
             await expect(p.getByRole('link',{name:`Mesa: ${title}`})).toBeVisible();
         }
         await master.goto(`/mesas/${roomId}/mapas`);
-        await master.getByLabel('Nome do recurso').fill('Base pública entre mapas');
+        await openUpload(master); await master.getByLabel('Nome do recurso').fill('Base pública entre mapas');
         await master.getByLabel('Tipo de recurso').selectOption('token');
         await master.locator('input[type=file]').setInputFiles({name:'base.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64')});
         await master.getByRole('button',{name:'Enviar',exact:true}).click();
         await expect(master.locator('.asset-library-card')).toHaveCount(1);
-        await master.getByLabel('Nome do mapa').fill('Mapa A');
+        await openNewMap(master); await master.getByLabel('Nome do mapa').fill('Mapa A');
         await master.getByRole('button',{name:'Criar mapa',exact:true}).click();
         await master.getByRole('button',{name:'Adicionar token Base pública entre mapas ao mapa'}).click();
         await expect(master.locator('.map-object-list-section button')).toHaveCount(1);
@@ -219,8 +221,8 @@ test('4B cross-map: covered representation on B purges sheet name and PV from op
         }
         await player.getByRole('button',{name:'FICHA-ENTRE-MAPAS-4B',exact:true}).click();
         await expect(player.locator('.character-form')).toBeVisible();
-        await master.locator('.map-tools summary').click();
-        await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
+        await toggleMapOptions(master);
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
         for(const p of [player,third]) {
             await expect(p.getByTestId(`map-object-select-${tokenA.id}`)).toContainText('Base pública entre mapas');
             await expect(p.getByTestId(`map-object-select-${tokenA.id}`)).not.toContainText('PV');
@@ -231,9 +233,9 @@ test('4B cross-map: covered representation on B purges sheet name and PV from op
             expect(JSON.stringify(current)).not.toContain('FICHA-ENTRE-MAPAS-4B');
         }
         await expect(player.locator('.character-form')).toHaveCount(0);
-        await master.getByRole('button',{name:'Desativar névoa',exact:true}).click();
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Desativar névoa',exact:true}).click();
         await expect(player.getByTestId(`map-object-select-${tokenA.id}`)).toContainText('PV 21/30');
-        await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
+        await ensureMapOptions(master); await master.getByRole('button',{name:'Ativar névoa',exact:true}).click();
         await expect(player.getByTestId(`map-object-select-${tokenA.id}`)).not.toContainText('PV');
         expect((await api(master,mapB,{idempotency_key:crypto.randomUUID()},'DELETE')).status).toBe(200);
         await expect(player.getByTestId(`map-object-select-${tokenA.id}`)).toContainText('PV 21/30');

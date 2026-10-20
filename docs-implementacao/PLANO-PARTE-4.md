@@ -1,4 +1,6 @@
-# Estado atual — Parte 4D
+# Histórico da entrega — Parte 4D
+
+> Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 Revisão integrada implementada e validada: backend 63 testes/597 assertions, sete cenários browser distintos e sete cenários operacionais aprovados; revisão final Reality Checker concluída, sem novo bloqueio técnico no escopo. Parte 4D concluída. Resultados e incidentes em PROGRESSO.md. As migrations 4B/4C já foram aplicadas em desenvolvimento após backup verificado, sem seed. Guias e matriz: [ENTREGA-4D.md](ENTREGA-4D.md). Recuperação manual das contas/mesa continua pendente.
 
