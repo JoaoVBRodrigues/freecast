@@ -2,14 +2,15 @@
 import axios from 'axios';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import DndCharacterSheet from '@/Components/DndCharacterSheet.vue';
+import Dnd2024Rules from '@/Components/Dnd2024Rules.vue';
 import ResourceCounters from '@/Components/ResourceCounters.vue';
-import { newDndSheet, type DndSheet, type Resource } from '@/characterSheet';
+import { dnd2024Template, newDndSheet, type DndSheet, type Resource, type SheetRules } from '@/characterSheet';
 import { computed, onMounted, ref, watch } from 'vue';
 
 interface Character {
     id: number; name: string; hp_current: number; hp_max: number; revision: number; can_edit: boolean;
     portrait_url: string | null; notes?: string; attributes?: Array<{ name: string; value: string }>;
-    resources?: Resource[]; sheet_data?: DndSheet | Record<string, never>;
+    resources?: Resource[]; sheet_data?: DndSheet | Record<string, never>; sheet_rules?: SheetRules;
     assigned_user_id?: number | null; portrait_asset_id?: number | null; is_public?: boolean;
 }
 interface Participant { id: string; character_id: number; name: string; initiative: number }
@@ -24,12 +25,17 @@ const emit = defineEmits<{ changed: [] }>();
 const characters = ref<Character[]>([]);
 const combat = ref<Combat>({ revision: 1, active: false, round: 0, active_id: null, participants: [] });
 const draft = ref<Character | null>(null);
-const dndSheet = computed(() => draft.value?.sheet_data?.template === 'dnd5' ? draft.value.sheet_data as DndSheet : null);
+const dndSheet = computed(() => {
+    const sheet = draft.value?.sheet_data;
+    return sheet?.template === 'dnd5' || sheet?.template === dnd2024Template ? sheet as DndSheet : null;
+});
 function selectTemplate(event: Event) {
     if (!draft.value || !draft.value.can_edit) return;
-    draft.value.sheet_data = (event.target as HTMLSelectElement).value === 'dnd5' ? newDndSheet() : {};
+    const template = (event.target as HTMLSelectElement).value;
+    draft.value.sheet_data = template === 'dnd5' || template === dnd2024Template ? newDndSheet(template) : {};
 }
 const error = ref('');
+const notice = ref('');
 const busy = ref(false);
 const combatCharacter = ref<number | null>(null);
 const initiative = ref(0);
@@ -67,6 +73,7 @@ function open(character?: Character) {
         portrait_url: null, notes: '', attributes: [], resources: [], assigned_user_id: null, portrait_asset_id: null, is_public: false, sheet_data: {},
     };
     error.value = '';
+    notice.value = '';
 }
 async function send(path: string, data: Record<string, unknown>) {
     if (busy.value) return false;
@@ -95,6 +102,22 @@ async function save() {
     if (c.sheet_data !== undefined) fields.sheet_data = c.sheet_data;
     if (props.canManage) Object.assign(fields, { assigned_user_id: c.assigned_user_id, portrait_asset_id: c.portrait_asset_id, is_public: c.is_public });
     if (await send('personagens/comandos', fields)) draft.value = null;
+}
+async function applySheetCommand(data: Record<string, unknown>) {
+    const character = draft.value;
+    if (!character?.id) return;
+    const saved = characters.value.find(item => item.id === character.id);
+    if (JSON.stringify(saved) !== JSON.stringify(character)) {
+        error.value = 'Salve ou reabra a ficha antes de usar a ação.';
+        return;
+    }
+    if (await send('personagens/comandos', { ...data, character_id: character.id, expected_revision: character.revision })) {
+        if (data.action !== 'roll') {
+            const updated = characters.value.find(item => item.id === character.id);
+            if (updated) open(updated);
+        }
+        notice.value = data.action === 'roll' ? 'Rolagem publicada para você e para o mestre.' : 'Pontos de vida atualizados.';
+    }
 }
 async function remove(c: Character) {
     if (window.confirm(`Remover ${c.name}?`)) {
@@ -126,8 +149,9 @@ function combatCommand(action: string, extra: Record<string, unknown> = {}) {
         <WorkspaceDialog :open="Boolean(draft)" :wide="Boolean(dndSheet)" :title="draft?.id ? 'Ficha do personagem' : 'Novo personagem'" @close="draft = null">
         <form v-if="draft" class="character-form" @submit.prevent="save">
             <p v-if="error" role="alert">{{ error }}</p>
-            <label v-if="draft.can_edit && (!draft.id || !dndSheet)">Modelo da ficha<select :value="dndSheet ? 'dnd5' : 'basic'" aria-label="Modelo da ficha" @change="selectTemplate"><option value="basic">Ficha básica</option><option value="dnd5">D&D 5e</option></select></label>
-            <p v-if="draft.id && draft.can_edit && !dndSheet" class="sheet-hint">Escolher D&D 5e acrescenta suas seções vazias. Nome, PV, anotações, atributos e recursos existentes são preservados.</p>
+            <p v-if="notice" role="status">{{ notice }}</p>
+            <label v-if="draft.can_edit && (!draft.id || !dndSheet)">Modelo da ficha<select :value="dndSheet?.template ?? 'basic'" aria-label="Modelo da ficha" @change="selectTemplate"><option value="basic">Ficha básica</option><option value="dnd5">D&D 5e</option><option :value="dnd2024Template">D&D 2024</option></select></label>
+            <p v-if="draft.id && draft.can_edit && !dndSheet" class="sheet-hint">O modelo escolhido acrescenta seções vazias. Nome, PV, anotações, atributos e recursos existentes são preservados.</p>
             <template v-if="!dndSheet || !draft.can_edit">
             <label>Nome do personagem<input v-model="draft.name" :disabled="!draft.can_edit" required maxlength="100" /></label>
             <div class="character-pv"><label>PV atual<input v-model.number="draft.hp_current" :disabled="!draft.can_edit" type="number" min="0" :max="draft.hp_max" /></label><label>PV máximo<input v-model.number="draft.hp_max" :disabled="!draft.can_edit" type="number" min="0" max="1000000" /></label></div>
@@ -136,6 +160,7 @@ function combatCommand(action: string, extra: Record<string, unknown> = {}) {
             <template v-if="draft.can_edit">
                 <DndCharacterSheet v-if="dndSheet" :sheet="dndSheet" :character="draft" />
                 <label v-else>Anotações privadas<textarea v-model="draft.notes" maxlength="20000" /></label>
+                <Dnd2024Rules v-if="dndSheet?.rules_2024" :config="dndSheet.rules_2024" :calculated="draft.sheet_rules" :busy="busy" @command="applySheetCommand" />
                 <template v-if="canManage">
                     <label>Jogador responsável<select v-model="draft.assigned_user_id"><option :value="null">Sem atribuição</option><option v-for="m in members?.filter(m => !m.role || m.role === 'player')" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                     <label>Retrato da biblioteca<select v-model="draft.portrait_asset_id"><option :value="null">Sem retrato</option><option v-for="a in assets" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>
@@ -150,7 +175,7 @@ function combatCommand(action: string, extra: Record<string, unknown> = {}) {
         </WorkspaceDialog>
         <hr />
         <header><strong>Combate · Rodada {{ combat.round }}</strong><span>{{ combat.active ? 'Em andamento' : 'Encerrado' }}</span></header>
-        <ol class="combat-list"><li v-for="p in combat.participants" :key="p.id" :class="{ active: p.id === combat.active_id }"><strong v-if="p.id === combat.active_id">▶ </strong>{{ p.name }} · {{ p.initiative }}<template v-if="canManage"><input :value="p.initiative" type="number" :aria-label="`Iniciativa de ${p.name}`" @change="combatCommand('initiative', { participant_id: p.id, initiative: Number(($event.target as HTMLInputElement).value) })" /><button :disabled="busy" @click="combatCommand('remove', { participant_id: p.id })">Remover</button></template></li></ol>
+        <ol class="combat-list"><li v-for="p in combat.participants" :key="p.id" :class="{ active: p.id === combat.active_id }"><strong v-if="p.id === combat.active_id">▶ </strong>{{ p.name }} · {{ p.initiative }}<template v-if="canManage"><input :value="p.initiative" type="number" :aria-label="`Iniciativa de ${p.name}`" @change="combatCommand('initiative', { participant_id: p.id, initiative: Number(($event.target as HTMLInputElement).value) })" /><button v-if="characters.some(c => c.id === p.character_id && c.sheet_rules)" :disabled="busy" @click="combatCommand('roll-initiative', { participant_id: p.id })">Rolar iniciativa de {{ p.name }}</button><button :disabled="busy" @click="combatCommand('remove', { participant_id: p.id })">Remover</button></template></li></ol>
         <div v-if="canManage" class="combat-actions">
             <select v-model="combatCharacter" aria-label="Personagem no combate"><option :value="null">Escolha personagem</option><option v-for="c in characters" :key="c.id" :value="c.id">{{ c.name }}</option></select>
             <input v-model.number="initiative" aria-label="Iniciativa" type="number" min="-1000000" max="1000000" />

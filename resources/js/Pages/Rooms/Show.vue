@@ -40,6 +40,10 @@ interface RoomMessage {
     assets?: Array<{ id: number; name: string; url: string }>;
     created_at: string;
     expression?: string;
+    character_name?: string;
+    purpose?: string;
+    sheet_modifier?: number;
+    manual_adjustment?: number;
     components?: Array<{ kind: string; sign: number; count?: number; sides?: number; results?: number[]; kept_results?: number[]; value?: number; subtotal: number }>;
     total?: number;
     pending?: boolean;
@@ -55,6 +59,7 @@ interface Macro {
 
 interface RoomSyncEnvelope {
     eventId: string;
+    roomId: number;
     stream: 'room' | 'masters' | 'user';
     sequence: number;
     type: string;
@@ -155,6 +160,7 @@ function wrapMessageSelection(marker: string): void {
 }
 
 function applyEvent(event: RoomSyncEnvelope): void {
+    if (event.roomId !== props.room.id) return;
     eventCursors[event.stream] = Math.max(eventCursors[event.stream], event.sequence);
     if (receivedEvents.has(event.eventId)) return;
     receivedEvents.add(event.eventId);
@@ -222,6 +228,9 @@ presence.channel()
     });
 
 useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', applyEvent, [], 'private');
+if (props.can_manage) {
+    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', applyEvent, [], 'private');
+}
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
     if (status === 'connected') { characterVersion.value++; void recoverEvents(); }
@@ -482,7 +491,9 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <time>{{ timestamp(item.created_at) }}</time>
                                 </header>
                                 <template v-if="item.message_type === 'roll'">
+                                    <p v-if="item.character_name"><strong>{{ item.character_name }} · {{ item.purpose }}</strong></p>
                                     <p><strong>/r {{ item.expression }} = {{ item.total }}</strong></p>
+                                    <small v-if="item.sheet_modifier !== undefined">Ficha {{ item.sheet_modifier >= 0 ? '+' : '' }}{{ item.sheet_modifier }}<template v-if="item.manual_adjustment"> · Ajuste manual {{ item.manual_adjustment >= 0 ? '+' : '' }}{{ item.manual_adjustment }}</template></small>
                                     <small v-for="(component, index) in item.components" :key="index">
                                         {{ component.kind === 'dice' ? `${component.count}d${component.sides}: ${component.results?.join(', ')}` : `constante ${component.value}` }}
                                         <span v-if="component.kept_results"> · Mantidos: {{ component.kept_results.join(', ') }}</span>

@@ -1,5 +1,7 @@
 # Roadmap e backlog
 
+O Ciclo 2 entregou documentos na árvore existente, handouts seletivos, o modelo D&D 2024 e ações básicas de combate. Use o [relatório do ciclo](audit/CYCLE_02_REPORT.md) para conferir evidências e pendências. O próximo recorte mantém os IDs SHEET-07, SHEET-08 e COM-03, com rolagem de ataque por arma, recursos e descansos.
+
 Cada fatia usa os critérios de aceitação da [matriz](FEATURE_MATRIX.md). A ordem responde às lacunas encontradas no Freecast.
 
 | Ordem | Prioridade e IDs | Entrega | Evidência de saída |

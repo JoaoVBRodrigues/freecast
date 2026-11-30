@@ -37,3 +37,19 @@ faces     = "4" | "6" | "8" | "10" | "12" | "20" | "100" ;
 ```
 
 O parser normaliza caixa e espaços. Uma quantidade tem até três dígitos e um inteiro tem até seis. Cada termo de dados exige quantidade positiva. O valor de manutenção fica entre 1 e a quantidade do termo. O limite da expressão é de 120 caracteres normalizados, 20 tokens e 100 dados totais. O resultado de cada dado e o subconjunto mantido são armazenados. A soma do termo aplica seu sinal e só então integra o total.
+
+## Biblioteca e permissões
+
+A árvore existente `room_asset_folders` passou a armazenar documentos e imagens. Mapas e personagens conservam seus modelos. A pasta tem política própria opcional e um indicador de privacidade efetiva. O indicador é verdadeiro se a pasta, ou algum ancestral, for privado. Pastas antigas com política própria desconhecida mantêm sua restrição histórica. Movimentos são serializados pelo bloqueio da linha da mesa, conferem a revisão, rejeitam ciclos e recalculam o indicador em todo o ramo. Uma mudança que alteraria a privacidade efetiva de imagens existentes é rejeitada até que as referências históricas do chat também possam ser reprojetadas.
+
+Documentos têm revisão, autor e corpo textual. A leitura usa a mesma consulta autorizada na listagem e na URL direta. A busca filtra títulos do conjunto autorizado. O corpo é carregado ao abrir o documento e a interface renderiza apenas a formatação reconhecida por componentes Vue. Imagens incorporadas são limitadas à projeção de recursos acessíveis da biblioteca.
+
+O compartilhamento é uma exceção explícita por documento e por vínculo de membro. Um handout privado pode ser revelado sem incluir a pasta privada ou os documentos irmãos. Revogação e concessão registram os responsáveis. Eventos entregam apenas o aviso genérico de mudança. O cliente descarta o documento em exibição antes de buscar a projeção atualizada. A remoção de um membro quebra o vínculo com seus compartilhamentos anteriores.
+
+## Fichas e combate
+
+O discriminador `sheet_data.template` passou a aceitar `dnd5e-2024` com configuração em `rules_2024`. Os dados de fichas básicas e do modelo `dnd5` permanecem válidos. A projeção privada apresenta os valores calculados a quem pode editar. O backend usa atributos e proficiências salvos para rolagens e registra o ajuste manual explicitamente. Os cartões vão para o autor autorizado e os mestres. Uma rolagem iniciada por mestre fica restrita aos mestres.
+
+Dano, cura e PV temporários usam o mesmo comando idempotente e a revisão da ficha. O dano do tipo escolhido consulta uma defesa cadastrada na ficha, aplica seu multiplicador, consome PV temporários e então reduz os PV. A trilha detalhada é exclusiva dos mestres. Os eventos públicos invalidam ficha, token e combate sem divulgar os valores privados. Iniciativa individual pelo rastreador usa o modificador calculado ou manual da ficha 2024.
+
+Freecast adapta regras do *System Reference Document 5.2.1* (SRD 5.2.1) de Wizards of the Coast LLC, sob CC BY 4.0. Os rótulos foram adaptados ao português e as fórmulas implementadas em PHP. [SRD 5.2.1](https://www.dndbeyond.com/srd) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

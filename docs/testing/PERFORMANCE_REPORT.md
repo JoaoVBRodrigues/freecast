@@ -30,3 +30,16 @@ Windows 10.0.26300 em um Intel Core i5-12450H com 12 processadores lógicos e 8 
 O histórico de mensagens sem anexos agora evita a consulta de autorização e a busca de recursos para a lista vazia. A cena carrega as relações de mapa e camada em lotes antes de filtrar os tokens. A fixture usa chaves primárias novas a cada rodada, o que explica pequenas diferenças nos tamanhos de resposta. A página intermediária inicial produziu só a contagem SQL e o tamanho da resposta antes de o processo ser suspenso. As duas execuções curtas completas terminaram com 38 asserções aprovadas cada.
 
 O teste roda em processo local com PostgreSQL em loopback. As dimensões pertencem à cena e as imagens são apenas metadados. Transferência e decodificação de imagem em alta resolução, renderização do canvas, FPS, WebSocket, anexos no chat, névoa, concorrência e sessões prolongadas permanecem por medir. O ensaio é descritivo e não certifica uma meta de desempenho em produção.
+
+## Repetição no Ciclo 2
+
+Mesmo hardware e metodologia curta, com PostgreSQL 17.11 e três amostras por caminho após um aquecimento. O cenário usa 10.000 mensagens, 1.000 imagens e 100 tokens sintéticos. A suíte produziu 38 asserções aprovadas. O p95 representa o máximo nesta amostra.
+
+| Leitura | Consultas | p50 | p95 | Bytes |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 | 28,55 ms | 29,89 ms | 16.416 |
+| 50 mensagens no meio do histórico | 4 | 22,58 ms | 30,34 ms | 16.407 |
+| Biblioteca com 1.000 imagens | 6 | 109,15 ms | 112,16 ms | 162.413 |
+| Cena com 100 tokens e 1.000 imagens | 11 | 130,53 ms | 138,32 ms | 194.358 |
+
+O bundle principal passou de 598,72 para 598,75 kB minificados na primeira compilação do ciclo. A página de biblioteca e o painel de ficha são carregados em chunks próprios. O aviso do Vite para chunks acima de 500 kB permanece. Faltam medições dedicadas a muitos documentos com ACL, árvore profunda e sessões prolongadas.

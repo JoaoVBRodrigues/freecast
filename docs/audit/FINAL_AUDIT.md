@@ -1,5 +1,7 @@
 # Relatório do ciclo de recuperação
 
+Continuação em [Relatório do Ciclo 2](CYCLE_02_REPORT.md).
+
 30/11/2026. O Freecast voltou a rodar com banco de teste isolado. O ciclo entrega convites revogáveis de uso único, rolagem com vantagem/desvantagem, correções na exibição de chat e na seleção de tokens durante a sincronização.
 
 ## A–B. Estado de entrada e mudanças

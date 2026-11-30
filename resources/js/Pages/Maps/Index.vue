@@ -2,12 +2,14 @@
 import Dd2vttImporter from '@/Components/Dd2vttImporter.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import LibraryFolders from '@/Components/LibraryFolders.vue';
+import CampaignDocuments from '@/Components/CampaignDocuments.vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import type { MapAsset, MapFolder, RoomMapSummary } from '@/types/maps';
+import { allowLibraryDrop, readLibraryDrop, type LibraryDrop } from '@/types/library';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Copy, FolderPlus, ImagePlus, Map, Pencil, Plus, Trash2 } from '@lucide/vue';
 import axios from 'axios';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useEchoPresence } from '@laravel/echo-vue';
 
 const props = defineProps<{
@@ -27,12 +29,22 @@ const upload = useForm({
     folder_id: null as number | null,
     is_master_only: false,
 });
-const folderNames = Object.fromEntries(props.folders.map((folder) => [folder.id, folder.name]));
+const folderNames = reactive(Object.fromEntries(props.folders.map((folder) => [folder.id, folder.name])));
+watch(() => props.folders, folders => {
+    Object.assign(folderNames, Object.fromEntries(folders.map(folder => [folder.id, folder.name])));
+    if (typeof selectedFolder.value === 'number' && !folders.some(folder => folder.id === selectedFolder.value)) selectedFolder.value = 'all';
+});
 const activeMapId = ref<number | null>(props.room.active_map_id);
 const mapDialog = ref(false);
 const uploadDialog = ref(false);
 const importDialog = ref(false);
 const selectedFolder = ref<number | null | 'all'>('all');
+const documentPanel = ref<InstanceType<typeof CampaignDocuments>>();
+const moveEntry = (drop: LibraryDrop) => documentPanel.value?.handleDrop(drop);
+function dropAtRoot(event: DragEvent) {
+    const drop = props.can_manage ? readLibraryDrop(event, null) : undefined;
+    if (drop) void moveEntry(drop);
+}
 const visibleAssets = computed(() => selectedFolder.value === 'all' ? props.assets : props.assets.filter(asset => asset.folder_id === selectedFolder.value));
 
 const submitMap = () => newMap.post(`/mesas/${props.room.id}/mapas`, {
@@ -49,7 +61,7 @@ const renameFolder = (folder: MapFolder) => {
     }
 };
 const removeFolder = (folder: MapFolder) => {
-    router.delete(`/mesas/${props.room.id}/biblioteca/pastas/${folder.id}`, { preserveScroll: true });
+    if (window.confirm(`Excluir a pasta “${folder.name}”?`)) router.delete(`/mesas/${props.room.id}/biblioteca/pastas/${folder.id}`, { preserveScroll: true });
 };
 const submitUpload = () => upload.post(`/mesas/${props.room.id}/biblioteca/recursos`, {
     forceFormData: true,
@@ -90,6 +102,7 @@ useEchoPresence<{ type: string; payload: { map_id?: number } }>(
         if (event.type === 'map.deleted' && event.payload.map_id === activeMapId.value) {
             activeMapId.value = null;
         }
+        if (event.type === 'library.changed') router.reload({ only: ['folders', 'assets'] });
     },
 );
 
@@ -244,8 +257,8 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                 <div class="library-browser">
                 <aside aria-label="Pastas da biblioteca" class="library-folder-nav">
                     <button type="button" :aria-pressed="selectedFolder === 'all'" @click="selectedFolder = 'all'">Todas as imagens</button>
-                    <button type="button" :aria-pressed="selectedFolder === null" @click="selectedFolder = null">Sem pasta</button>
-                    <LibraryFolders :folders="folders" :selected="selectedFolder" @select="selectedFolder = $event" />
+                    <button type="button" :aria-pressed="selectedFolder === null" @click="selectedFolder = null" @dragover="can_manage && allowLibraryDrop($event)" @drop="dropAtRoot">Sem pasta</button>
+                    <LibraryFolders :folders="folders" :selected="selectedFolder" :can-move="can_manage" @select="selectedFolder = $event" @drop-item="moveEntry" />
                 </aside>
                 <div v-if="visibleAssets.length" class="asset-library-grid">
                     <article v-for="asset in visibleAssets" :key="asset.id" class="asset-library-card">
@@ -263,6 +276,7 @@ async function activateMap(map: RoomMapSummary): Promise<void> {
                 <div v-else class="map-library-empty">{{ assets.length ? 'Esta pasta não contém imagens.' : 'Envie imagens próprias para usar nos mapas.' }}</div>
                 </div>
 
+                <CampaignDocuments ref="documentPanel" :room-id="room.id" :folder="selectedFolder" :assets="assets" @folders-changed="router.reload({ only: ['folders', 'assets'] })" />
                 <ul v-if="can_manage && folders.length" class="folder-list">
                     <li v-for="folder in folders" :key="folder.id">
                         <form @submit.prevent="renameFolder(folder)">

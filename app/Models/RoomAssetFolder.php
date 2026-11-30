@@ -13,11 +13,13 @@ class RoomAssetFolder extends Model
         'parent_id',
         'name',
         'is_master_only',
+        'private_scope',
+        'revision',
     ];
 
     protected function casts(): array
     {
-        return ['is_master_only' => 'boolean'];
+        return ['is_master_only' => 'boolean', 'private_scope' => 'boolean', 'revision' => 'integer'];
     }
 
     public function room(): BelongsTo
@@ -38,5 +40,10 @@ class RoomAssetFolder extends Model
     public function assets(): HasMany
     {
         return $this->hasMany(RoomAsset::class, 'folder_id');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(RoomDocument::class, 'folder_id');
     }
 }

@@ -39,7 +39,7 @@ const modifier = (score:number) => { const value = Math.floor((score - 10)/2); r
         <div :id="`${id}-panel-${active}`" role="tabpanel" :aria-labelledby="`${id}-tab-${active}`" tabindex="0" class="sheet-tab-content">
             <template v-if="active === 0">
                 <div class="sheet-identity">
-                    <section class="sheet-frame sheet-name"><label>Nome do personagem<input v-model="character.name" maxlength="100" required /></label><span>D&D 5e · registro manual</span></section>
+                    <section class="sheet-frame sheet-name"><label>Nome do personagem<input v-model="character.name" maxlength="100" required /></label><span>{{ sheet.template === 'dnd5e-2024' ? 'D&D 2024 · SRD 5.2.1' : 'D&D 5e · registro manual' }}</span></section>
                     <section class="sheet-frame"><SheetFields :model="sheet.identity" :fields="identityFields" /></section>
                 </div>
                 <section class="sheet-frame"><SheetFields :model="sheet.identity" :fields="[number('proficiency','Bônus de proficiência'),number('ability_bonus','Bônus de habilidades',-1000000),number('save_bonus','Bônus de resistência',-1000000),check('inspiration','Inspiração'),number('passive_perception','Sabedoria passiva (percepção)')]" /></section>
@@ -50,7 +50,7 @@ const modifier = (score:number) => { const value = Math.floor((score - 10)/2); r
                                 <label>{{ label }}<input v-model.number="sheet.abilities[key]" type="number" min="1" max="30" :aria-label="label" /></label>
                                 <output :aria-label="`Modificador de referência de ${label}`">{{ modifier(sheet.abilities[key]) }}</output>
                                 <label class="sheet-check"><input v-model="sheet.saving_throws[key].proficient" type="checkbox" :aria-label="`Proficiência em resistência de ${label}`" /> Resistência proficiente</label>
-                                <label>Teste de resistência<input v-model.number="sheet.saving_throws[key].modifier" :aria-label="`Resistência de ${label}`" type="number" min="-1000000" max="1000000" /></label>
+                                <label v-if="sheet.template === 'dnd5'">Teste de resistência<input v-model.number="sheet.saving_throws[key].modifier" :aria-label="`Resistência de ${label}`" type="number" min="-1000000" max="1000000" /></label>
                             </article>
                         </div>
                         <p class="sheet-hint">Modificador de referência = piso((atributo − 10) / 2). Exibição própria; não altera os bônus manuais de testes ou ataques.</p>

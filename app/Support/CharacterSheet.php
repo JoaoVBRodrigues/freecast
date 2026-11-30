@@ -56,11 +56,12 @@ class CharacterSheet
         $text = fn (int $max) => ['sometimes', 'nullable', 'string', 'max:'.$max];
         $number = fn (int $min = 0, int $max = 1000000) => ['sometimes', 'integer', "between:$min,$max"];
         $rules = [
-            'sheet_data' => [...$object(array_keys(self::defaults())), function ($attribute, $value, $fail) {
+            'sheet_data' => [...$object([...array_keys(self::defaults()), 'rules_2024']), function ($attribute, $value, $fail) {
                 if (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > 131072) $fail('A ficha excede 128 KiB.');
                 if ($value !== [] && ! isset($value['template'])) $fail('Selecione o modelo da ficha.');
             }],
-            'sheet_data.template' => ['sometimes', 'required', Rule::in(['dnd5'])],
+            'sheet_data.template' => ['sometimes', 'required', Rule::in(['dnd5', Dnd2024::TEMPLATE])],
+            ...Dnd2024::rules(),
             'sheet_data.identity' => $object(self::identityKeys()),
             'sheet_data.abilities' => $object(self::ABILITIES),
             'sheet_data.saving_throws' => $object(self::ABILITIES),
@@ -157,6 +158,10 @@ class CharacterSheet
         $castDefaults($result, self::defaults());
         // Convert nullable textual blanks to stable empty strings; never execute them.
         array_walk_recursive($result, function (&$value) { if ($value === null) $value = ''; });
+        unset($result['rules_2024']);
+        if ($result['template'] === Dnd2024::TEMPLATE) {
+            $result['rules_2024'] = Dnd2024::normalize($input['rules_2024'] ?? []);
+        }
         if (strlen(json_encode($result, JSON_THROW_ON_ERROR)) > 131072) {
             throw ValidationException::withMessages(['sheet_data' => 'A ficha normalizada excede 128 KiB.']);
         }

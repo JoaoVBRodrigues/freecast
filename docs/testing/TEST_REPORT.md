@@ -1,5 +1,21 @@
 # Relatório de testes
 
+## Ciclo 2
+
+O baseline do commit `2518bca` reproduziu 81 testes e 960 asserções. Após biblioteca, ficha 2024 e combate, a suíte final passou com 87 testes e 1.038 asserções. PostgreSQL `freecast_test` e disco dedicado foram conferidos pelo executor. O build com type checking passou usando `npm.cmd run build -- --configLoader runner`. Os dois scripts operacionais passaram. O benchmark reproduziu 4 consultas no histórico e 11 na cena. [Medições](PERFORMANCE_REPORT.md).
+
+Os testes `CampaignLibraryTest` e `Dnd2024CycleTest` exercitam visibilidade herdada, busca, URL direta, compartilhamento, revogação, evento sem metadados, bloqueio de ciclo, revisão, cálculos, rolagem autorizada, imunidade, resistência, vulnerabilidade e idempotência. Exercitam também exclusão de conta dona de uma sala com documentos e reentrada de jogador que já teve acesso a handout. Os conflitos de revisão são exercitados por comandos separados. Contenção com requisições realmente simultâneas ainda precisa de ensaio próprio.
+
+Playwright MCP executou login, criação de sala, escrita e leitura de Markdown básico em uma mesa descartável. A captura de desktop usou 1440 × 900 e a de celular, 390 × 844. [Desktop](../audit/cycle2-library-1440.png) · [Celular](../audit/cycle2-library-390.png).
+
+O roteiro executável de aceitação está em `tests/Browser/cycle2.spec.ts`. Rode com o executor isolado, Apache, Reverb e worker. No PowerShell de validação, use `npx.cmd playwright test tests/Browser/cycle2.spec.ts`. Consulte o [relatório do ciclo](../audit/CYCLE_02_REPORT.md) para a execução mais recente.
+
+A repetição final aprovou as 36 etapas num cenário Chromium em 2,6 minutos. Os passos 01–18 exercitaram cadastro e convites, ficha, biblioteca, pastas, arraste, handout e revogação, upload, grid e movimento sincronizado do token. Os passos 19–36 exercitaram narração, dados, perícia, macro, iniciativa, dano, atualização de PV, recarga, reconexão, acesso negado, fim de combate e histórico pela API. O histórico paginado pela interface, os demais navegadores e aparelhos externos continuam sem verificação neste ciclo.
+
+As primeiras rodadas mostraram falhas no seletor da perícia, na interação do grid em diálogo fechado e no gesto baseado num tamanho de token fixo. O teste passou a usar rótulos explícitos, abrir as propriedades do tabuleiro e calcular o centro do token a partir da projeção autorizada. Outra rodada encontrou uma falha na tela do mestre. O chat agora assina o canal privado dos mestres e aceita eventos apenas para a mesa aberta. O resultado final está em `test-results/parte4d-cycle2-acceptance`. [Biblioteca](../audit/cycle2-acceptance-biblioteca.png) · [Mesa](../audit/cycle2-acceptance-mesa.png).
+
+## Ciclo 1
+
 30/11/2026. Windows 10.0.26300, i5-12450H, 12 processadores lógicos, 8 GiB, Node 22.23.2, PHP 8.2.12 com GD PNG/WebP, Laravel 12.70.0, Vue 3.5.44, PostgreSQL 17 e Reverb 1.12.0. Banco `freecast_test` e disco privado de teste aprovados pela guarda. O PostgreSQL local de desenvolvimento permaneceu sem migrations ou seed deste ciclo.
 
 ## Execução

@@ -5,9 +5,48 @@ export interface Spell { name: string; level: number; prepared: boolean; casting
 export const emptySpell = (level = 0): Spell => ({ name:'',level,prepared:false,casting_time:'',range:'',components:'',duration:'',attack:'',save:'',damage:'',description:'' });
 export const emptyEquipment = () => ({ name:'', weight:0, properties:'', range:'', attack:'', damage:'', type:'', ammunition:0, quantity:0 });
 export const emptyDefense = () => ({ name:'', weight:0, type:'', active:false, armor_class:0, disadvantage:false, properties:'' });
-export function newDndSheet() {
+export const dnd2024Template = 'dnd5e-2024';
+export type SheetTemplate = 'dnd5' | typeof dnd2024Template;
+export const skills2024 = {
+    acrobatics: 'Acrobacia', 'animal-handling': 'Lidar com Animais', arcana: 'Arcanismo', athletics: 'Atletismo',
+    deception: 'Enganação', history: 'História', insight: 'Intuição', intimidation: 'Intimidação',
+    investigation: 'Investigação', medicine: 'Medicina', nature: 'Natureza', perception: 'Percepção',
+    performance: 'Atuação', persuasion: 'Persuasão', religion: 'Religião', 'sleight-of-hand': 'Prestidigitação',
+    stealth: 'Furtividade', survival: 'Sobrevivência',
+} as const;
+export const damageTypes = {
+    acid: 'Ácido', bludgeoning: 'Contundente', cold: 'Frio', fire: 'Fogo', force: 'Força', lightning: 'Elétrico',
+    necrotic: 'Necrótico', piercing: 'Perfurante', poison: 'Veneno', psychic: 'Psíquico',
+    radiant: 'Radiante', slashing: 'Cortante', thunder: 'Trovejante',
+} as const;
+export interface Dnd2024Config {
+    level: number;
+    skills: Partial<Record<keyof typeof skills2024, 'none' | 'proficient' | 'expertise'>>;
+    armor: 'none' | 'light' | 'medium' | 'heavy';
+    base_ac: number;
+    shield: boolean;
+    ac_override: number | null;
+    initiative_override: number | null;
+    damage_traits: Partial<Record<keyof typeof damageTypes, 'normal' | 'resistance' | 'immunity' | 'vulnerability'>>;
+}
+export interface SheetRules {
+    proficiency: number;
+    abilities: Record<Ability, number>;
+    saves: Record<Ability, number>;
+    skills: Record<keyof typeof skills2024, number>;
+    passive_perception: number;
+    initiative: number;
+    armor_class: number;
+    spell_dc: number | null;
+    spell_attack: number | null;
+}
+export function newDndSheet(template: SheetTemplate = 'dnd5') {
+    const rules: Dnd2024Config | undefined = template === dnd2024Template
+        ? { level: 1, skills: {}, armor: 'none', base_ac: 10, shield: false, ac_override: null, initiative_override: null, damage_traits: {} }
+        : undefined;
     return {
-        template: 'dnd5' as const,
+        template,
+        ...(rules ? { rules_2024: rules } : {}),
         identity: { class_level:'', background:'', player_name:'', race:'', alignment:'', hit_dice:'', experience:0, proficiency:0, passive_perception:0, armor_class:0, speed:0, temp_hp:0, initiative:0, ability_bonus:0, save_bonus:0, death_successes:0, death_failures:0, inspiration:false },
         abilities: Object.fromEntries(abilities.map(([key]) => [key,10])) as Record<Ability,number>,
         saving_throws: Object.fromEntries(abilities.map(([key]) => [key,{modifier:0,proficient:false}])) as Record<Ability,{modifier:number;proficient:boolean}>,

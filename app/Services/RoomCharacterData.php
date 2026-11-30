@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\{Room, RoomCharacter, RoomCombat, RoomMapObject, User};
+use App\Support\Dnd2024;
 use Illuminate\Support\Facades\Gate;
 
 /** Current authorization is evaluated on every snapshot; events contain no sheet data. */
@@ -31,10 +32,15 @@ class RoomCharacterData
                 ? route('characters.portrait', [$room, $character]) : null,
         ];
         if ($editable) {
+            $sheet = $character->sheet_data;
+            if (($sheet['template'] ?? null) === Dnd2024::TEMPLATE) {
+                $sheet['rules_2024'] = Dnd2024::normalize($sheet['rules_2024'] ?? []);
+                $data['sheet_rules'] = Dnd2024::derive($sheet);
+            }
             $data += [
                 'notes' => $character->notes, 'attributes' => $character->attributes,
                 'resources' => $character->resources, 'assigned_user_id' => $character->assigned_user_id,
-                'sheet_data' => $character->sheet_data ?: (object) [],
+                'sheet_data' => $sheet ?: (object) [],
                 'portrait_asset_id' => $character->portrait_asset_id, 'is_public' => $character->is_public,
             ];
         }

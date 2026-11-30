@@ -54,6 +54,11 @@ Route::middleware('auth')->group(function () {
     Route::patch('/mesas/{room}/mapas/{map}/objetos/{object}', [MapController::class, 'updateObject'])->whereNumber(['room', 'map', 'object'])->name('maps.objects.update');
     Route::delete('/mesas/{room}/mapas/{map}/objetos/{object}', [MapController::class, 'destroyObject'])->whereNumber(['room', 'map', 'object'])->name('maps.objects.destroy');
     Route::post('/mesas/{room}/biblioteca/pastas', [MapLibraryController::class, 'storeFolder'])->whereNumber('room')->name('maps.folders.store');
+    Route::get('/mesas/{room}/biblioteca/projecao', [\App\Http\Controllers\RoomLibraryController::class, 'index'])->whereNumber('room')->name('library.index');
+    Route::get('/mesas/{room}/biblioteca/documentos/{document}', [\App\Http\Controllers\RoomLibraryController::class, 'show'])->whereNumber(['room', 'document'])->name('library.documents.show');
+    Route::post('/mesas/{room}/biblioteca/documentos', [\App\Http\Controllers\RoomLibraryController::class, 'command'])->whereNumber('room')->name('library.documents.store');
+    Route::match(['PATCH', 'DELETE'], '/mesas/{room}/biblioteca/documentos/{document}', [\App\Http\Controllers\RoomLibraryController::class, 'command'])->whereNumber(['room', 'document'])->name('library.documents.command');
+    Route::put('/mesas/{room}/biblioteca/documentos/{document}/compartilhamento', [\App\Http\Controllers\RoomLibraryController::class, 'command'])->whereNumber(['room', 'document'])->name('library.documents.share');
     Route::patch('/mesas/{room}/biblioteca/pastas/{folder}', [MapLibraryController::class, 'updateFolder'])->whereNumber(['room', 'folder'])->name('maps.folders.update');
     Route::delete('/mesas/{room}/biblioteca/pastas/{folder}', [MapLibraryController::class, 'destroyFolder'])->whereNumber(['room', 'folder'])->name('maps.folders.destroy');
     Route::post('/mesas/{room}/biblioteca/recursos', [MapLibraryController::class, 'storeAsset'])->whereNumber('room')->name('maps.assets.store');
