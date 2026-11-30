@@ -14,6 +14,7 @@ use App\Models\RoomMembership;
 use App\Models\User;
 use App\Services\DiceExpression;
 use App\Services\RoomSyncService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -550,8 +551,12 @@ class RoomRealtimeController extends Controller
         return Str::upper(Str::ascii($normalized));
     }
 
-    private function authorizedAssets(Room $room, array $ids, User $user)
+    private function authorizedAssets(Room $room, array $ids, User $user): Collection
     {
+        if ($ids === []) {
+            return new Collection;
+        }
+
         $canManage = Gate::allows('manage', $room);
         $assets = RoomAsset::query()->with('folder')->whereIn('id', $ids)->get();
         abort_unless($assets->count() === count(array_unique($ids)), 422);

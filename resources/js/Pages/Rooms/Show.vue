@@ -40,7 +40,7 @@ interface RoomMessage {
     assets?: Array<{ id: number; name: string; url: string }>;
     created_at: string;
     expression?: string;
-    components?: Array<{ kind: string; sign: number; count?: number; sides?: number; results?: number[]; value?: number; subtotal: number }>;
+    components?: Array<{ kind: string; sign: number; count?: number; sides?: number; results?: number[]; kept_results?: number[]; value?: number; subtotal: number }>;
     total?: number;
     pending?: boolean;
 }
@@ -106,9 +106,14 @@ const panels = [
     { key: 'participants', label: 'Exibir participantes' },
 ];
 
+function messageKey(item: RoomMessage): string {
+    if (item.pending) return `pending:${item.command_id}`;
+    return `${item.message_type === 'roll' ? 'roll' : 'message'}:${item.id}`;
+}
+
 function upsertMessage(item: RoomMessage): void {
-    const existingIndex = messageList.value.findIndex((message) =>
-        message.id === item.id || (item.command_id && message.command_id === item.command_id));
+    const key = messageKey(item);
+    const existingIndex = messageList.value.findIndex((message) => messageKey(message) === key);
     if (existingIndex >= 0) {
         messageList.value.splice(existingIndex, 1, { ...messageList.value[existingIndex], ...item, pending: false });
     } else {
@@ -260,11 +265,19 @@ async function sendMessage(): Promise<void> {
             asset_ids: selectedAssetIds.value,
             idempotency_key: idempotencyKey,
         }, { headers: { Accept: 'application/json' } });
-        if (optimistic) upsertMessage({ ...optimistic, id: response.data.messageId, pending: false });
+        if (optimistic) {
+            messageList.value = messageList.value.filter((message) => !message.pending || message.command_id !== idempotencyKey);
+            if (typeof response.data.messageId === 'number') {
+                const confirmed = { ...optimistic, id: response.data.messageId, pending: false };
+                if (!messageList.value.some((message) => messageKey(message) === messageKey(confirmed))) {
+                    upsertMessage(confirmed);
+                }
+            }
+        }
         messageBody.value = '';
         selectedAssetIds.value = [];
     } catch (error) {
-        if (optimistic) messageList.value = messageList.value.filter((message) => message.command_id !== idempotencyKey);
+        if (optimistic) messageList.value = messageList.value.filter((message) => !message.pending || message.command_id !== idempotencyKey);
         messageError.value = 'Não foi possível enviar. Verifique o destinatário, os anexos e a conexão.';
         console.error('Falha ao enviar mensagem.', error);
     }
@@ -281,7 +294,8 @@ async function loadOlderMessages(): Promise<void> {
         const older = response.data.messages as RoomMessage[];
         const list = document.querySelector('.chat-history');
         const oldHeight = list?.scrollHeight ?? 0;
-        messageList.value = [...older.filter((item) => !messageList.value.some((current) => current.id === item.id)), ...messageList.value];
+        const currentKeys = new Set(messageList.value.map(messageKey));
+        messageList.value = [...older.filter((item) => !currentKeys.has(messageKey(item))), ...messageList.value];
         historyBefore.value = response.data.nextBefore;
         await nextTick();
         if (list) list.scrollTop = list.scrollHeight - oldHeight;
@@ -353,7 +367,6 @@ async function deleteMacro(macro: Macro): Promise<void> {
 }
 
 const leaveRoom = () => router.post(`/mesas/${props.room.id}/sair`);
-const copyInviteLink = () => navigator.clipboard.writeText(window.location.href);
 const authorClass = (author: string) => author === props.room.owner_name ? 'message-master' : 'message-player';
 const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 </script>
@@ -457,7 +470,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         <div class="chat-date-divider"><span>Hoje</span></div>
                         <article
                             v-for="item in messageList"
-                            :key="item.command_id ?? item.id"
+                            :key="messageKey(item)"
                             class="chat-message"
                             :class="[authorClass(item.author), `chat-message-${item.message_type ?? 'public'}`, { 'chat-message-pending': item.pending }]"
                         >
@@ -472,6 +485,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <p><strong>/r {{ item.expression }} = {{ item.total }}</strong></p>
                                     <small v-for="(component, index) in item.components" :key="index">
                                         {{ component.kind === 'dice' ? `${component.count}d${component.sides}: ${component.results?.join(', ')}` : `constante ${component.value}` }}
+                                        <span v-if="component.kept_results"> · Mantidos: {{ component.kept_results.join(', ') }}</span>
                                         ({{ component.subtotal >= 0 ? '+' : '' }}{{ component.subtotal }})
                                     </small>
                                 </template>
@@ -558,9 +572,9 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         </div>
                     </article>
 
-                    <button v-if="room.is_owner" class="invite-player" type="button" @click="copyInviteLink">
+                    <Link v-if="can_manage" class="invite-player" :href="`/mesas/${room.id}/convites`">
                         <Users :size="13" /> Convidar jogadores
-                    </button>
+                    </Link>
                     <div class="participant-note"><LockKeyhole :size="11" /> Apenas participantes veem esta mesa.</div>
                 </aside>
             </div>

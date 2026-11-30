@@ -119,13 +119,14 @@ class MapController extends Controller
             'background.folder',
             'layers.objects.asset.folder',
             'layers.objects.character',
+            ...($canManage ? [] : ['layers.objects.layer', 'layers.objects.map']),
         ]);
 
         $layers = $map->layers
             ->filter(fn (RoomMapLayer $layer) => $canManage || (! $layer->is_master_only && $layer->visible))
             ->map(function (RoomMapLayer $layer) use ($room, $request, $canManage) {
                 $objects = $layer->objects
-                    ->filter(function (RoomMapObject $object) use ($canManage, $room) {
+                    ->filter(function (RoomMapObject $object) use ($canManage) {
                         if ($canManage) {
                             return true;
                         }

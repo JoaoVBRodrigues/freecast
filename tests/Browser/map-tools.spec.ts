@@ -97,7 +97,7 @@ test('4B: ruler world coordinates, drawings and server fog with master and two p
         await master.reload(); await expect(master.locator('.map-editor-page')).toHaveAttribute('data-drawing-count','4');
         await master.getByRole('button',{ name:'Enquadrar mapa' }).click();
         await gesture(player,'Linha',[100,250],[200,250]);
-        await expect(third.locator('.map-editor-page')).toHaveAttribute('data-drawing-count','5');
+        await expect(third.locator('.map-editor-page')).toHaveAttribute('data-drawing-count','5', {timeout:15_000});
         state = await props(master,url);
         const playerDrawing = state.drawings.at(-1), masterDrawing = state.drawings[0];
         expect((await api(third,toolsUrl,{action:'delete',drawing_id:playerDrawing.id,drawing_revision:1,expected_revision:state.map.revision,idempotency_key:crypto.randomUUID()})).status).toBe(403);

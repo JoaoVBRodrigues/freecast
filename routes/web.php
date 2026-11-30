@@ -5,10 +5,16 @@ use App\Http\Controllers\MapController;
 use App\Http\Controllers\MapLibraryController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomController;
+use App\Http\Controllers\RoomInviteController;
 use App\Http\Controllers\RoomRealtimeController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('auth')->group(function () {
+    Route::get('/mesas/{room}/convites', [RoomInviteController::class, 'index'])->whereNumber('room')->name('rooms.invites.index');
+    Route::post('/mesas/{room}/convites', [RoomInviteController::class, 'store'])->middleware('throttle:10,1,room-invite-create:')->whereNumber('room')->name('rooms.invites.store');
+    Route::delete('/mesas/{room}/convites/{invite}', [RoomInviteController::class, 'destroy'])->whereNumber(['room', 'invite'])->name('rooms.invites.destroy');
+    Route::get('/convites/{token}', [RoomInviteController::class, 'show'])->middleware('throttle:60,1,room-invite-show:')->where('token', '[a-f0-9]{64}')->name('rooms.invites.show');
+    Route::post('/convites/{token}', [RoomInviteController::class, 'accept'])->middleware('throttle:15,1,room-invite-accept:')->where('token', '[a-f0-9]{64}')->name('rooms.invites.accept');
     Route::post('/mesas/{room}/mapas/{map}/ferramentas', [\App\Http\Controllers\MapToolsController::class, 'command'])->middleware('throttle:120,1')->name('maps.tools.command');
     Route::get('/mesas/{room}/personagens', [\App\Http\Controllers\CharacterController::class, 'index'])->name('characters.index');
     Route::post('/mesas/{room}/personagens/comandos', [\App\Http\Controllers\CharacterController::class, 'command'])->middleware('throttle:120,1')->name('characters.command');

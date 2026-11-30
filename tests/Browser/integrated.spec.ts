@@ -1,4 +1,4 @@
-import { openNewMap, openUpload, openImport, toggleMapOptions, chooseMapTool, ensureMapOptions } from './video-ui';
+import { openNewMap, openUpload, openImport, openMapInspector, toggleMapOptions, chooseMapTool, ensureMapOptions } from './video-ui';
 import {test, expect, type Page} from '@playwright/test';
 import path from 'node:path';
 import {waitForLoginResponse} from './csrf-diagnostics';
@@ -28,7 +28,9 @@ async function gesture(p: Page, name: string, a: number[], b: number[]) {
     await drag(p, a, b);
 }
 async function drag(p: Page, a: number[], b: number[]) {
-    const host = await p.locator('.map-canvas-host').boundingBox();
+    const canvas = p.locator('.map-canvas-host');
+    await canvas.scrollIntoViewIfNeeded();
+    const host = await canvas.boundingBox();
     if (!host) throw new Error('Canvas missing');
     const root = p.locator('.map-editor-page');
     const x = Number(await root.getAttribute('data-camera-x')), y = Number(await root.getAttribute('data-camera-y')), scale = Number(await root.getAttribute('data-camera-scale'));
@@ -113,10 +115,12 @@ test('4D: one integrated session with import, sheets, tokens, chat, tools, fog a
         for (const p of players) { await p.goto(map); await expect(p.locator('.map-object-list')).toContainText('PV 18/20'); }
         state = (await api(master, map)).body.props;
         const token = state.layers.flatMap((l: any) => l.objects)[0];
+        await players[0].setViewportSize({width:1440,height:900});
         await players[0].getByTestId(`map-object-select-${token.id}`).click();
+        await expect(players[0].getByText('Você pode mover este token.')).toBeVisible();
         const centre = [token.x + token.width/2, token.y + token.height/2];
         await drag(players[0], centre, [centre[0]+50, centre[1]+50]);
-        for (const p of [master, ...players]) await expect(p.getByTestId(`map-object-select-${token.id}`)).toContainText('50, 50');
+        for (const p of [master, ...players]) await expect(p.getByTestId(`map-object-select-${token.id}`)).toContainText('50, 50', {timeout:15_000});
         await players[0].getByRole('button', {name: 'Aurora integrada', exact: true}).click();
         await players[0].getByLabel('PV atual').fill('12');
         await players[0].getByRole('button', {name: 'Salvar personagem'}).click();
@@ -137,23 +141,31 @@ test('4D: one integrated session with import, sheets, tokens, chat, tools, fog a
         await chats[0].getByLabel('Digite uma mensagem').fill('Mensagem pública integrada');
         await chats[0].getByRole('button', {name: 'Enviar mensagem'}).click();
         for (const p of chats) await expect(p.locator('.chat-message')).toContainText(['Mensagem pública integrada']);
+        await chats[0].getByLabel('Tipo da mensagem').selectOption('narration');
+        await chats[0].getByLabel('Digite uma mensagem').fill('A neblina cobre a estrada.');
+        await chats[0].getByRole('button', {name: 'Enviar mensagem'}).click();
+        for (const p of chats) await expect(p.locator('.chat-message-narration')).toContainText('A neblina cobre a estrada.');
         await chats[0].getByLabel('Tipo da mensagem').selectOption('private');
         await chats[0].getByLabel('Destinatário da mensagem privada').selectOption({label: 'Theo Arantes'});
         await chats[0].getByLabel('Digite uma mensagem').fill('PRIVADO-INTEGRADO');
         await chats[0].getByRole('button', {name: 'Enviar mensagem'}).click();
         await expect(chats[1].locator('.chat-message').filter({hasText: 'PRIVADO-INTEGRADO'})).toHaveCount(1);
         await expect(chats[2].locator('.chat-message').filter({hasText: 'PRIVADO-INTEGRADO'})).toHaveCount(0);
-        await chats[1].getByLabel('Digite uma mensagem').fill('/r 1d20 + 2');
+        await chats[1].getByLabel('Digite uma mensagem').fill('/r 2d20kh1 + 2');
         await chats[1].getByRole('button', {name: 'Enviar mensagem'}).click();
-        for (const p of chats) await expect(p.locator('.chat-message-roll')).toHaveCount(1);
+        for (const p of chats) await expect(p.locator('.chat-message-roll')).toContainText('Mantidos:');
         const rolled = await chats[1].locator('.chat-message-roll').innerText();
         for (const p of [chats[0], chats[2]]) expect(await p.locator('.chat-message-roll').innerText()).toBe(rolled);
         await chats[0].getByLabel('Nome da nova macro').fill('SaudacaoIntegrada');
-        await chats[0].getByLabel('Ações da nova macro').fill('MACRO-INTEGRADA');
+        await chats[0].getByLabel('Ações da nova macro').fill('MACRO-INTEGRADA\n/r 2d20kl1\nMACRO-FINAL');
         await chats[0].getByLabel('Escopo da nova macro').selectOption('shared_room');
         await chats[0].getByRole('button', {name: 'Criar macro'}).click();
         await chats[1].getByRole('button', {name: 'Executar macro SaudacaoIntegrada'}).click();
-        for (const p of chats) await expect(p.locator('.chat-message').filter({hasText: 'MACRO-INTEGRADA'})).toHaveCount(1);
+        for (const p of chats) {
+            await expect(p.locator('.chat-message').filter({hasText: 'MACRO-INTEGRADA'})).toHaveCount(1);
+            await expect(p.locator('.chat-message-roll').filter({hasText: '2d20kl1'})).toContainText('Mantidos:');
+            await expect(p.locator('.chat-message').filter({hasText: 'MACRO-FINAL'})).toHaveCount(1);
+        }
         // Grid-aligned endpoints avoid fractional screen-pixel rounding at 83% zoom.
         await master.getByLabel('Encaixe na grade').check();
         await gesture(master, 'Régua', [50,100], [150,100]);
@@ -202,7 +214,14 @@ test('4D: one integrated session with import, sheets, tokens, chat, tools, fog a
         await contexts[0].setOffline(false);
         await expect(players[0].locator('.map-object-list')).toContainText('PV 9/20', {timeout:25000});
         for (const p of [master, ...players]) {await p.reload(); await expect(p.locator('.map-object-list')).toContainText('PV 9/20');}
+        await chats[2].reload();
+        await expect(chats[2].locator('.chat-message-roll').filter({hasText: '2d20kh1'})).toHaveText(rolled, {useInnerText:true});
+        await expect(chats[2].locator('.chat-message-roll').filter({hasText: '2d20kl1'})).toContainText('Mantidos:');
+        await expect(chats[2].locator('.chat-message-narration')).toContainText('A neblina cobre a estrada.');
+        await expect(chats[2].locator('.chat-message').filter({hasText: 'PRIVADO-INTEGRADO'})).toHaveCount(0);
+        await openMapInspector(players[0]);
         await players[0].getByRole('button', {name:'Aurora integrada', exact:true}).click();
+        await expect(players[0].locator('.character-form')).toBeVisible();
         snapshot = (await api(master, sheets)).body;
         expect((await api(master, commands, {action:'update', character_id:hid, expected_revision:snapshot.characters.find((c:any)=>c.id===hid).revision, assigned_user_id:null, idempotency_key:crypto.randomUUID()})).status).toBe(200);
         await expect(players[0].locator('.character-form')).toHaveCount(0);

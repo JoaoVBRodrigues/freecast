@@ -1,0 +1,32 @@
+# Desempenho do backend
+
+O benchmark usa dados sintéticos para medir três caminhos de leitura do produto pelo kernel HTTP do Laravel. A preparação cria 10.000 mensagens de dois autores, 1.000 registros de imagens e uma cena de 4.096 × 4.096 unidades com 100 tokens. A consulta é executada como jogador da mesa, com metade dos tokens atribuída a essa conta. O PostgreSQL de teste e o storage dedicado são verificados antes da primeira escrita. A transação desfaz os registros ao encerrar.
+
+Para reproduzir com o banco isolado já migrado, encerre os serviços de navegador que usam `freecast_test` e execute na raiz:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Performance/RoomBenchmarkTest.php
+```
+
+O padrão são cinco aquecimentos e 30 amostras sequenciais. Para uma rodada curta, defina `FREECAST_BENCH_WARMUP` entre 0 e 20 e `FREECAST_BENCH_SAMPLES` entre 3 e 100. O percentil seleciona a amostra de posição `ceil(n × percentil)` após ordenar as durações. O cronômetro inclui o kernel, consultas e serialização. A verificação de status e contagens do JSON ocorre após cada medida. Uma leitura anterior ao aquecimento conta consultas e bytes descomprimidos sem instrumentar a janela de tempo.
+
+## Rodada exploratória de 30/11/2026
+
+Windows 10.0.26300 em um Intel Core i5-12450H com 12 processadores lógicos e 8 GiB de RAM, PHP 8.2.12 e PostgreSQL 17.11 local em Docker. A execução longa foi interrompida quando o terminal suspendeu o processo PHP. As rodadas curtas usam `FREECAST_BENCH_WARMUP=1` e `FREECAST_BENCH_SAMPLES=3`, com serviços de navegador ativos em parte da medição. Nessa amostra, p95 equivale ao máximo e serve como observação inicial. A contagem SQL é a comparação mais direta entre as versões nessas circunstâncias.
+
+| Cenário | p50 | p95 | Máximo | Bytes | Consultas |
+|---|---:|---:|---:|---:|---:|
+| Página recente de 50 mensagens, antes da otimização de chat | 1.045,27 ms | 1.281,05 ms | 1.281,05 ms | 16.309 | 104 |
+| Página no meio do histórico, antes da otimização de chat | — | — | — | 16.308 | 104 |
+| Página recente de 50 mensagens, após otimização de chat | 19,06 ms | 20,49 ms | 20,49 ms | 16.184 | 4 |
+| Página no meio do histórico, após otimização de chat | 19,39 ms | 20,08 ms | 20,08 ms | 16.183 | 4 |
+| Biblioteca com metadados de 1.000 imagens, na rodada de referência do mapa | 96,67 ms | 106,45 ms | 106,45 ms | 164.545 | 6 |
+| Cena com 100 tokens e 1.000 metadados, antes da otimização de mapa | 836,99 ms | 933,92 ms | 933,92 ms | 197.128 | 209 |
+| Página recente de 50 mensagens, após as duas mudanças | 30,48 ms | 39,46 ms | 39,46 ms | 16.484 | 4 |
+| Página no meio do histórico, após as duas mudanças | 23,11 ms | 26,06 ms | 26,06 ms | 16.483 | 4 |
+| Biblioteca com metadados de 1.000 imagens, após as duas mudanças | 92,78 ms | 97,98 ms | 97,98 ms | 164.548 | 6 |
+| Cena com 100 tokens e 1.000 metadados, após otimização de mapa | 146,60 ms | 154,07 ms | 154,07 ms | 196.931 | 11 |
+
+O histórico de mensagens sem anexos agora evita a consulta de autorização e a busca de recursos para a lista vazia. A cena carrega as relações de mapa e camada em lotes antes de filtrar os tokens. A fixture usa chaves primárias novas a cada rodada, o que explica pequenas diferenças nos tamanhos de resposta. A página intermediária inicial produziu só a contagem SQL e o tamanho da resposta antes de o processo ser suspenso. As duas execuções curtas completas terminaram com 38 asserções aprovadas cada.
+
+O teste roda em processo local com PostgreSQL em loopback. As dimensões pertencem à cena e as imagens são apenas metadados. Transferência e decodificação de imagem em alta resolução, renderização do canvas, FPS, WebSocket, anexos no chat, névoa, concorrência e sessões prolongadas permanecem por medir. O ensaio é descritivo e não certifica uma meta de desempenho em produção.

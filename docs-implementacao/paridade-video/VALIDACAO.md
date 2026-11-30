@@ -1,5 +1,17 @@
 # Revisão por vídeo — evidências e limites (20/10/2026)
 
+## Atualização operacional posterior — revisão manual local
+
+Após a validação abaixo, o responsável autorizou explicitamente somente `2026_10_19_000002_add_character_sheet_data` no desenvolvimento. O helper PHP existente `inspect-dev-root.php`, carregado com `Use-FreecastPhp.ps1`, confirmou driver PostgreSQL, banco efetivo `freecast`, host `127.0.0.1:5434` e storage `storage/app/private`. Antes da alteração havia dez migrations registradas e não existia `sheet_data`. O arquivo real foi revisado: `up()` apenas acrescenta a coluna JSONB com padrão `{}`.
+
+Backup atualizado **anterior a essa migration**, posterior ao incidente antigo: `C:\Users\João\FreecastBackups\current-video-sheet-20261020-102827`. ACL sem herança, somente usuário atual/SYSTEM. Dump custom listado, checksum comparado entre container e cópia, restauração com `--exit-on-error --no-owner` numa nova base descartável e contagens de usuários/mesas/migrations/personagens conferidas com a origem. Os 135 arquivos privados copiados coincidiram por tamanho/SHA-256. Manifestos e registro de integridade permanecem no diretório protegido, sem exposição de hashes. A base descartável e o dump temporário do container foram removidos após sucesso; o backup foi preservado. Não é recuperação de valores anteriores ao incidente.
+
+A primeira releitura do backup pelo processo restrito foi recusada pela ACL e interrompeu antes da migration. A execução com acesso autorizado ao diretório protegido reconferiu o checksum e chamou `migrate` **somente com o path desse arquivo**. Aplicação concluída; nova consulta PHP confirmou registro no lote **6**, onze migrations registradas e presença da coluna. Nenhuma outra migration, seed, teste ou fixture foi executado em `freecast`; não houve limpeza de dados, restauração do desenvolvimento, geração de chave nem edição de `.env`. Comparação interna de checksum confirmou `.env` igual antes/depois; arquivos privados foram preservados.
+
+Configuração mantida: PostgreSQL `127.0.0.1:5434`, broadcast Reverb `127.0.0.1:8082` HTTP e cliente Vite 8082. O listener configurado do Reverb continua `0.0.0.0:8082`; não foi alterado. Para revisão em loopback use o comando do README com `--host=127.0.0.1`. Nenhum servidor da aplicação foi iniciado: portas **8000/8082/8014/8084/8091 fechadas** e ausência de processos próprios PHP/Apache/piloto confirmadas ao terminar. PostgreSQL permaneceu disponível; nenhum túnel foi publicado. A pendência de schema descrita no relatório histórico abaixo está resolvida; recuperação das contas/mesa continua não confirmada. Não há impedimento de schema conhecido para abrir e testar a ficha após iniciar os serviços manualmente; não foi realizada nova validação funcional nesta preparação.
+
+## Registro histórico da validação anterior à aplicação no desenvolvimento
+
 A implementação evoluiu; **a correspondência 1:1 continua incompleta**. O fechamento da Parte 4D documenta o escopo anterior. Não certifica os estados do vídeo nem a disponibilidade do novo schema no desenvolvimento.
 
 ## Método e preservação

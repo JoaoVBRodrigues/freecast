@@ -1,5 +1,7 @@
 # Revisão independente — 20/10/2026
 
+> Atualização operacional posterior: a migration da ficha foi autorizada e aplicada em `freecast` após backup verificado, lote 6, conforme [registro de preparação manual](VALIDACAO.md#atualização-operacional-posterior--revisão-manual-local). A pendência de schema mencionada nesta revisão histórica foi resolvida; não houve nova certificação funcional ou de paridade.
+
 **Rodada funcional validada; fidelidade ao vídeo ainda parcial. Não há aprovação de correspondência 1:1 ou de produção.** O objetivo integral do pedido permanece aberto nas diferenças abaixo. Não identifiquei nova regressão funcional comprovada no recorte examinado; isso não significa ausência de defeitos fora dele.
 
 ## Evidência conferida

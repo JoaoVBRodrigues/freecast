@@ -18,7 +18,7 @@ class DiceExpression
             $this->invalid();
         }
 
-        preg_match_all('/\d{1,3}d(?:100|20|12|10|8|6|4)|\d{1,6}|[+-]/', $expression, $matches);
+        preg_match_all('/\d{1,3}d(?:100|20|12|10|8|6|4)(?:k[hl]\d{1,3})?|\d{1,6}|[+-]/', $expression, $matches);
         $tokens = $matches[0];
         if (implode('', $tokens) !== $expression || count($tokens) > 20) {
             $this->invalid();
@@ -47,10 +47,11 @@ class DiceExpression
             }
 
             $term = $tokens[$index++];
-            if (preg_match('/^(\d{1,3})d(\d+)$/', $term, $dice)) {
+            if (preg_match('/^(\d{1,3})d(\d+)(?:k([hl])(\d{1,3}))?$/', $term, $dice)) {
                 $count = (int) $dice[1];
                 $sides = (int) $dice[2];
-                if ($count < 1 || ! in_array($sides, self::SIDES, true) || $diceCount + $count > 100) {
+                $keep = isset($dice[4]) ? (int) $dice[4] : $count;
+                if ($count < 1 || $keep < 1 || $keep > $count || ! in_array($sides, self::SIDES, true) || $diceCount + $count > 100) {
                     $this->invalid();
                 }
 
@@ -59,8 +60,17 @@ class DiceExpression
                     $results[] = random_int(1, $sides);
                 }
 
-                $subtotal = array_sum($results) * $sign;
-                $components[] = [
+                $kept = $results;
+                if (isset($dice[3])) {
+                    sort($kept, SORT_NUMERIC);
+                    if ($dice[3] === 'h') {
+                        $kept = array_reverse($kept);
+                    }
+                    $kept = array_slice($kept, 0, $keep);
+                }
+
+                $subtotal = array_sum($kept) * $sign;
+                $component = [
                     'kind' => 'dice',
                     'sign' => $sign,
                     'count' => $count,
@@ -68,6 +78,10 @@ class DiceExpression
                     'results' => $results,
                     'subtotal' => $subtotal,
                 ];
+                if (isset($dice[3])) {
+                    $component['kept_results'] = $kept;
+                }
+                $components[] = $component;
                 $diceCount += $count;
                 $total += $subtotal;
             } elseif (ctype_digit($term)) {
@@ -93,7 +107,7 @@ class DiceExpression
     private function invalid(): never
     {
         throw ValidationException::withMessages([
-            'expression' => 'Use dados d4, d6, d8, d10, d12, d20 ou d100, com até 100 dados e somas/subtrações.',
+            'expression' => 'Use dados d4, d6, d8, d10, d12, d20 ou d100, com até 100 dados. Use kh ou kl para manter os maiores ou menores, como 2d20kh1.',
         ]);
     }
 }

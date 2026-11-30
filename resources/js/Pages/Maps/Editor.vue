@@ -195,6 +195,13 @@ watch(selectedCanTransform, (enabled) => {
     if (!enabled) selectedNode.value = null;
 });
 
+watch(selectedObject, (object) => {
+    if (!object) {
+        selectedObjectId.value = null;
+        selectedNode.value = null;
+    }
+});
+
 const presenceEvents = useEchoPresence<RoomSyncEnvelope>(
     `rooms.${props.room.id}`,
     '.room.state.changed',
@@ -236,7 +243,7 @@ function applyRoomEvent(event: RoomSyncEnvelope): void {
         ['map.contents.changed', 'map.updated', 'map.layer.updated', 'map.object.created', 'map.object.updated', 'map.object.removed'].includes(event.type)
         && Number(event.payload.map_id) === props.map.id
     ) {
-        selectedObjectId.value = null; selectedNode.value = null; selectedDrawing.value = null;
+        selectedNode.value = null; selectedDrawing.value = null;
         Object.keys(remotePreviews).forEach(id => delete remotePreviews[Number(id)]);
         characterVersion.value++;
         router.reload({ only: ['map', 'layers', 'assets', 'drawings'] });

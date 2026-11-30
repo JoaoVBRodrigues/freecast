@@ -1,6 +1,6 @@
 # Freecast
 
-> Revisão por vídeo (20/10/2026): [resultados e limites](docs-implementacao/paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
+> Revisão por vídeo (20/10/2026): [resultados e limites](docs-implementacao/paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi aplicada em `freecast`, após autorização e backup verificado, para permitir a revisão manual da ficha. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY nesta preparação. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 Mesa virtual independente para jogar RPG com amigos: mesas, biblioteca privada, mapas, conversa em tempo real, dados/macros simples, personagens/PV, combate, régua, desenhos, névoa manual e importação limitada de `.dd2vtt`.
 
@@ -8,7 +8,7 @@ Este workspace usa PostgreSQL `freecast`, em `127.0.0.1:5434`. As migrations 4B/
 
 ## Abrir agora no Windows
 
-**Pré-requisito desta revisão:** os comandos abaixo iniciam os serviços, mas não aplicam a migration nova da ficha. Antes de criar/salvar personagens no desenvolvimento, revise o backup e a aplicação manual de `database/migrations/2026_10_19_000002_add_character_sheet_data.php`, ainda pendente nesse banco. Só prossiga com essa alteração de schema após autorização do responsável; não execute seed. Consulte [validação e roteiro manual](docs-implementacao/paridade-video/VALIDACAO.md) e [revisão final](docs-implementacao/paridade-video/REVISAO-FINAL.md).
+**Preparação concluída em 20/10/2026:** a migration nova da ficha está registrada no desenvolvimento (lote 6); não é necessário reaplicá-la nem executar seed. Backup anterior à alteração: `C:\Users\João\FreecastBackups\current-video-sheet-20261020-102827`, com dump restaurado em base descartável e 135 arquivos privados verificados. Os serviços da aplicação permanecem encerrados para início manual pelos comandos abaixo. Consulte [validação e roteiro manual](docs-implementacao/paridade-video/VALIDACAO.md) e [revisão final](docs-implementacao/paridade-video/REVISAO-FINAL.md).
 
 Requisitos: PHP 8.2 com PDO PostgreSQL, Composer, Node 22/npm e Docker Desktop/PostgreSQL 17. A importação exige GD PNG/WebP no servidor e CLI, além de `proc_open`. O helper habilita a DLL já instalada somente neste processo, sem editar o `php.ini` global.
 
@@ -45,6 +45,9 @@ Abra **http://127.0.0.1:8000**. Este fluxo usa assets compilados e os valores lo
 Para desenvolvimento com Vite, no shell com o helper use `$env:REVERB_SERVER_HOST='127.0.0.1'` e `composer dev`; o atalho inclui servidor, Vite, fila, Reverb e scheduler e exige 5173 livre. Não execute os dois fluxos simultaneamente.
 
 ## Jogar e operar
+
+- [Estado do projeto e comandos do ciclo de recuperação](docs/PROJECT_STATE.md).
+- [Matriz funcional](docs/FEATURE_MATRIX.md) e [relatório de validação](docs/testing/TEST_REPORT.md).
 
 - [Guia 4D: mestre, jogadores, backup/restauração e matriz de recursos](docs-implementacao/ENTREGA-4D.md).
 - [Importação dd2vtt, fixture própria e dependências](docs-implementacao/IMPORTACAO-DD2VTT.md).
