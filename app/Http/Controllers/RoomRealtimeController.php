@@ -65,6 +65,16 @@ class RoomRealtimeController extends Controller
             $next[$cursorKey] = $visible->last()?->sequence ?? $cursor;
         }
 
+        $assetIds = collect($result)->where('type', 'message.created')
+            ->flatMap(fn (array $event) => array_column($event['payload']['assets'] ?? [], 'id'))->unique()->all();
+        $assets = $this->authorizedAssets($room, $assetIds, $request->user(), false)->keyBy('id');
+        foreach ($result as &$event) {
+            if ($event['type'] === 'message.created' && isset($event['payload']['assets'])) {
+                $event['payload']['assets'] = $this->assetData(array_column($event['payload']['assets'], 'id'), $assets, $room);
+            }
+        }
+        unset($event);
+
         usort($result, fn (array $left, array $right) => [$left['occurredAt'], $left['eventId']] <=> [$right['occurredAt'], $right['eventId']]);
 
         return response()->json([
@@ -83,6 +93,7 @@ class RoomRealtimeController extends Controller
         ]);
 
         $userId = $request->user()->id;
+        $limit = $data['limit'] ?? 50;
         $messages = $room->messages()
             ->with(['user:id,name', 'recipient:id,name'])
             ->where(function ($query) use ($userId) {
@@ -92,15 +103,18 @@ class RoomRealtimeController extends Controller
             })
             ->when(isset($data['before']), fn ($query) => $query->where('id', '<', $data['before']))
             ->latest('id')
-            ->limit($data['limit'] ?? 50)
-            ->get()
+            ->limit($limit + 1)
+            ->get();
+        $hasMore = $messages->count() > $limit;
+        $page = $messages->take($limit)
             ->reverse()
-            ->values()
-            ->map(fn (RoomMessage $message) => $this->messageData($message, $room, $request->user()));
+            ->values();
+        $assetIds = $page->flatMap(fn (RoomMessage $message) => $message->asset_ids ?? [])->unique()->all();
+        $assets = $this->authorizedAssets($room, $assetIds, $request->user(), false)->keyBy('id');
 
         return response()->json([
-            'messages' => $messages,
-            'nextBefore' => $messages->first()['id'] ?? null,
+            'messages' => $page->map(fn (RoomMessage $message) => $this->messageData($message, $room, $assets)),
+            'nextBefore' => $hasMore ? $page->first()->id : null,
         ]);
     }
 
@@ -221,7 +235,7 @@ class RoomRealtimeController extends Controller
                         1,
                         $commandId,
                         $data['idempotency_key'],
-                        $this->messageData($message, $room, $request->user()),
+                        $this->messageData($message, $room, $assets->keyBy('id')),
                     );
                 }
 
@@ -496,7 +510,7 @@ class RoomRealtimeController extends Controller
                         'body' => $line,
                         'message_type' => 'public',
                     ])->load('user:id,name');
-                    $event = $sync->record($room, 'room', 'message.created', (string) $message->id, 1, $commandId, $idempotencyKey, $this->messageData($message, $room, $request->user()));
+                    $event = $sync->record($room, 'room', 'message.created', (string) $message->id, 1, $commandId, $idempotencyKey, $this->messageData($message, $room, new Collection));
                     $created[] = ['type' => 'message', 'id' => $message->id, 'sequence' => $event->sequence];
                 }
 
@@ -551,21 +565,21 @@ class RoomRealtimeController extends Controller
         return Str::upper(Str::ascii($normalized));
     }
 
-    private function authorizedAssets(Room $room, array $ids, User $user): Collection
+    private function authorizedAssets(Room $room, array $ids, User $user, bool $strict = true): Collection
     {
         if ($ids === []) {
             return new Collection;
         }
 
-        $canManage = Gate::allows('manage', $room);
-        $assets = RoomAsset::query()->with('folder')->whereIn('id', $ids)->get();
-        abort_unless($assets->count() === count(array_unique($ids)), 422);
-        foreach ($assets as $asset) {
-            abort_unless($asset->room_id === $room->id, 422);
-            abort_if(! $canManage && ($asset->is_master_only || $asset->folder?->is_master_only), 403);
+        $canManage = Gate::forUser($user)->allows('manage', $room);
+        $assets = RoomAsset::query()->with('folder')->where('room_id', $room->id)->whereIn('id', $ids)->get();
+        $visible = $assets->filter(fn (RoomAsset $asset) => $canManage || (! $asset->is_master_only && ! $asset->folder?->is_master_only));
+        if ($strict) {
+            abort_unless($assets->count() === count(array_unique($ids)), 422);
+            abort_unless($visible->count() === $assets->count(), 403);
         }
 
-        return $assets;
+        return $visible;
     }
 
     private function authorizeMacroRead(Room $room, User $user, RoomMacro $macro): void
@@ -585,16 +599,8 @@ class RoomRealtimeController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function messageData(RoomMessage $message, Room $room, User $viewer): array
+    private function messageData(RoomMessage $message, Room $room, Collection $assets): array
     {
-        $assets = $this->authorizedAssets($room, $message->asset_ids ?? [], $viewer)
-            ->map(fn (RoomAsset $asset) => [
-                'id' => $asset->id,
-                'name' => $asset->name,
-                'url' => route('maps.assets.show', [$room, $asset]),
-            ])
-            ->values();
-
         return [
             'id' => $message->id,
             'author_id' => $message->user_id,
@@ -603,8 +609,19 @@ class RoomRealtimeController extends Controller
             'recipient' => $message->message_type === 'private' ? $message->recipient?->name : null,
             'message_type' => $message->message_type,
             'body' => $message->body,
-            'assets' => $assets,
+            'assets' => $this->assetData($message->asset_ids ?? [], $assets, $room),
             'created_at' => $message->created_at->toIso8601String(),
         ];
+    }
+
+    private function assetData(array $ids, Collection $assets, Room $room): array
+    {
+        return collect($ids)->map(fn ($id) => $assets->get($id))
+            ->filter()
+            ->map(fn (RoomAsset $asset) => [
+                'id' => $asset->id,
+                'name' => $asset->name,
+                'url' => route('maps.assets.show', [$room, $asset]),
+            ])->values()->all();
     }
 }

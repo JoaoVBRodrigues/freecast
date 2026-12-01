@@ -43,3 +43,24 @@ Mesmo hardware e metodologia curta, com PostgreSQL 17.11 e três amostras por ca
 | Cena com 100 tokens e 1.000 imagens | 11 | 130,53 ms | 138,32 ms | 194.358 |
 
 O bundle principal passou de 598,72 para 598,75 kB minificados na primeira compilação do ciclo. A página de biblioteca e o painel de ficha são carregados em chunks próprios. O aviso do Vite para chunks acima de 500 kB permanece. Faltam medições dedicadas a muitos documentos com ACL, árvore profunda e sessões prolongadas.
+
+## Repetição no Ciclo 3
+
+O benchmark executou com PHP 8.2.12, PostgreSQL 17.11, um aquecimento e três amostras por caminho. Os serviços de navegador estavam desligados. O ensaio passou com 38 asserções.
+
+| Leitura | Consultas C2 → C3 | p50 C2 → C3 | p95 C2 → C3 | Bytes no C3 |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 → 4 | 28,55 → 37,85 ms | 29,89 → 48,70 ms | 16.459 |
+| 50 mensagens no meio do histórico | 4 → 4 | 22,58 → 23,07 ms | 30,34 → 39,66 ms | 16.458 |
+| Biblioteca com 1.000 imagens | 6 → 6 | 109,15 → 101,89 ms | 112,16 → 103,35 ms | 164.557 |
+| Cena com 100 tokens e 1.000 imagens | 11 → 11 | 130,53 → 145,65 ms | 138,32 → 159,65 ms | 196.992 |
+
+A busca de um registro adicional para detectar o fim manteve a contagem SQL. Com anexos, a API concentra as consultas de mídia numa projeção por página ou lote de eventos. O benchmark de chat acima usa mensagens sem anexos. Uma medição preliminar com sessões e cache em banco usou 7/6/8/13 consultas em vez de 4/4/6/11. A tabela usa a mesma configuração PHPUnit que o benchmark anterior. As três amostras permitem observar a alta nas latências de página recente e cena. Uma série maior é necessária para estabelecer se a alta é reproduzível.
+
+| Chunk | Baseline | Ciclo 3 | Gzip no Ciclo 3 |
+|---|---:|---:|---:|
+| Principal | 598,75 kB | 598,75 kB | 194,88 kB |
+| Mesa | 20,20 kB | 22,82 kB | 8,07 kB |
+| Painel da ficha | 40,80 kB | 59,57 kB | 16,91 kB |
+
+O aviso do Vite sobre o chunk principal acima de 500 kB permanece. O painel incorpora os formulários de armas e descansos. Permanecem por medir anexos no chat, custo de comandos simultâneos, latência WebSocket, renderização e sessões longas.

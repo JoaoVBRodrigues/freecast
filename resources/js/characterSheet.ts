@@ -1,3 +1,5 @@
+import type { Dnd2024Weapon } from '@/dnd2024Weapons';
+
 export const abilities = [ ['strength','Força'], ['dexterity','Destreza'], ['constitution','Constituição'], ['intelligence','Inteligência'], ['wisdom','Sabedoria'], ['charisma','Carisma'] ] as const;
 export type Ability = typeof abilities[number][0];
 export interface Resource { name: string; current: number; max: number; color?: string | null; description?: string | null; roll?: string | null; rest?: string; reset?: string; reset_value?: number }
@@ -19,6 +21,7 @@ export const damageTypes = {
     necrotic: 'Necrótico', piercing: 'Perfurante', poison: 'Veneno', psychic: 'Psíquico',
     radiant: 'Radiante', slashing: 'Cortante', thunder: 'Trovejante',
 } as const;
+export interface HitDiePool { class_name: string; sides: number; total: number; spent: number }
 export interface Dnd2024Config {
     level: number;
     skills: Partial<Record<keyof typeof skills2024, 'none' | 'proficient' | 'expertise'>>;
@@ -28,6 +31,9 @@ export interface Dnd2024Config {
     ac_override: number | null;
     initiative_override: number | null;
     damage_traits: Partial<Record<keyof typeof damageTypes, 'normal' | 'resistance' | 'immunity' | 'vulnerability'>>;
+    weapons: Dnd2024Weapon[];
+    hit_dice_pools: HitDiePool[];
+    slot_recovery: 'short' | 'long' | 'manual';
 }
 export interface SheetRules {
     proficiency: number;
@@ -42,7 +48,7 @@ export interface SheetRules {
 }
 export function newDndSheet(template: SheetTemplate = 'dnd5') {
     const rules: Dnd2024Config | undefined = template === dnd2024Template
-        ? { level: 1, skills: {}, armor: 'none', base_ac: 10, shield: false, ac_override: null, initiative_override: null, damage_traits: {} }
+        ? { level: 1, skills: {}, armor: 'none', base_ac: 10, shield: false, ac_override: null, initiative_override: null, damage_traits: {}, weapons: [], hit_dice_pools: [], slot_recovery: 'long' }
         : undefined;
     return {
         template,

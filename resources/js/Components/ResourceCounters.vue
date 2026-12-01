@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Resource } from '@/characterSheet';
-defineProps<{ resources: Resource[] }>();
+defineProps<{ resources: Resource[]; automaticRest?: boolean }>();
 const resetPolicy = (resource: Resource) => {
     if (resource.reset === 'fixed') resource.reset_value ??= 0;
     else delete resource.reset_value;
@@ -26,6 +26,7 @@ const resetPolicy = (resource: Resource) => {
             </div>
         </article>
         <button type="button" :disabled="resources.length >= 20" @click="resources.push({name:'',current:0,max:0})">Adicionar recurso</button>
-        <p class="sheet-hint">Alterações dos contadores são aplicadas ao salvar a ficha. Rolagem e descanso são configurações textuais; não executam ações automáticas.</p>
+        <p v-if="automaticRest" class="sheet-hint">Salve a ficha. Use Dados de vida, descansos e recursos para gastar e repor os contadores.</p>
+        <p v-else class="sheet-hint">Salve a ficha para registrar as alterações dos contadores e suas configurações de descanso.</p>
     </section>
 </template>

@@ -3,6 +3,8 @@ import axios from 'axios';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import DndCharacterSheet from '@/Components/DndCharacterSheet.vue';
 import Dnd2024Rules from '@/Components/Dnd2024Rules.vue';
+import Dnd2024Recovery from '@/Components/Dnd2024Recovery.vue';
+import Dnd2024Weapons from '@/Components/Dnd2024Weapons.vue';
 import ResourceCounters from '@/Components/ResourceCounters.vue';
 import { dnd2024Template, newDndSheet, type DndSheet, type Resource, type SheetRules } from '@/characterSheet';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -80,16 +82,16 @@ async function send(path: string, data: Record<string, unknown>) {
     busy.value = true;
     error.value = '';
     try {
-        await axios.post(`/mesas/${props.roomId}/${path}`, { ...data, idempotency_key: crypto.randomUUID() });
+        const response = await axios.post(`/mesas/${props.roomId}/${path}`, { ...data, idempotency_key: crypto.randomUUID() });
         await refresh();
         emit('changed');
-        return true;
+        return response.data;
     } catch (failure) {
         error.value = axios.isAxiosError(failure) ? (failure.response?.data.message ?? 'Falha ao salvar.') : 'Falha ao salvar.';
         if (axios.isAxiosError(failure) && failure.response?.status === 409) {
             await refresh();
             // Keep edits for comparison; reopening loads the current revision.
-            error.value = 'Conflito: reabra a ficha antes de salvar novamente.';
+            if (data.action !== 'undo-health') error.value = 'Conflito: reabra a ficha antes de salvar novamente.';
         }
         return false;
     } finally { busy.value = false; }
@@ -111,12 +113,22 @@ async function applySheetCommand(data: Record<string, unknown>) {
         error.value = 'Salve ou reabra a ficha antes de usar a ação.';
         return;
     }
-    if (await send('personagens/comandos', { ...data, character_id: character.id, expected_revision: character.revision })) {
+    const result = await send('personagens/comandos', { ...data, character_id: character.id, expected_revision: character.revision });
+    if (result) {
         if (data.action !== 'roll') {
             const updated = characters.value.find(item => item.id === character.id);
             if (updated) open(updated);
         }
-        notice.value = data.action === 'roll' ? 'Rolagem publicada para você e para o mestre.' : 'Pontos de vida atualizados.';
+        const summary = result.summary;
+        if (data.action === 'roll') notice.value = 'Rolagem publicada para você e para o mestre.';
+        else if (data.action === 'short-rest' || data.action === 'long-rest') {
+            const rolls = summary.hit_dice_healing.map((die: { roll: { total: number } }) => die.roll.total);
+            const dice = rolls.length ? ` Dados de vida rolados: ${rolls.join(', ')}.` : '';
+            notice.value = `Descanso concluído. PV ${summary.hp_before} → ${summary.hp_after}. Dados recuperados: ${summary.hit_dice_restored}. Espaços recuperados: ${summary.spell_slots_restored}.${dice}`;
+        } else if (data.action === 'spend-resource') notice.value = `${summary.resource_name}: ${summary.resource_before} → ${summary.resource_after}.`;
+        else if (data.action === 'cast-spell') notice.value = summary.slot_level ? `${summary.spell_name} conjurada com espaço de nível ${summary.slot_level}.` : `${summary.spell_name} conjurada.`;
+        else if (data.action === 'undo-health') notice.value = 'Alteração de PV revertida.';
+        else notice.value = 'Pontos de vida atualizados.';
     }
 }
 async function remove(c: Character) {
@@ -161,6 +173,9 @@ function combatCommand(action: string, extra: Record<string, unknown> = {}) {
                 <DndCharacterSheet v-if="dndSheet" :sheet="dndSheet" :character="draft" />
                 <label v-else>Anotações privadas<textarea v-model="draft.notes" maxlength="20000" /></label>
                 <Dnd2024Rules v-if="dndSheet?.rules_2024" :config="dndSheet.rules_2024" :calculated="draft.sheet_rules" :busy="busy" @command="applySheetCommand" />
+                <Dnd2024Weapons v-if="dndSheet?.rules_2024" :weapons="dndSheet.rules_2024.weapons" :saved="!!draft.sheet_rules" :busy="busy" @command="applySheetCommand({ ...$event })" />
+                <Dnd2024Recovery v-if="dndSheet?.rules_2024" :sheet="dndSheet" :resources="draft.resources ?? []" :saved="!!draft.sheet_rules" :busy="busy" @command="applySheetCommand" />
+                <button v-if="canManage && draft.sheet_rules" type="button" :disabled="busy" @click="applySheetCommand({ action: 'undo-health' })">Reverter última alteração de PV</button>
                 <template v-if="canManage">
                     <label>Jogador responsável<select v-model="draft.assigned_user_id"><option :value="null">Sem atribuição</option><option v-for="m in members?.filter(m => !m.role || m.role === 'player')" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                     <label>Retrato da biblioteca<select v-model="draft.portrait_asset_id"><option :value="null">Sem retrato</option><option v-for="a in assets" :key="a.id" :value="a.id">{{ a.name }}</option></select></label>

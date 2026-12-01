@@ -3,9 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\{DiceRoll, Room, RoomAsset, RoomCharacter, RoomCombat, RoomMapObject, RoomMembership, User};
-use App\Services\{DiceExpression, RoomCharacterData, RoomSyncService};
+use App\Services\{DiceExpression, Dnd2024Actions, RoomCharacterData, RoomSyncService};
 use App\Support\CharacterSheet;
 use App\Support\Dnd2024;
+use App\Support\Dnd2024Weapons;
 use Illuminate\Http\{JsonResponse, Request};
 use Illuminate\Support\Facades\{Gate, Storage};
 use Illuminate\Support\Str;
@@ -32,11 +33,11 @@ class CharacterController extends Controller
         return Storage::disk('local')->response($asset->path, null, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
-    public function command(Request $request, Room $room, RoomSyncService $sync, RoomCharacterData $projection): JsonResponse
+    public function command(Request $request, Room $room, RoomSyncService $sync, RoomCharacterData $projection, Dnd2024Actions $actions): JsonResponse
     {
         Gate::authorize('view', $room);
         $input = $request->validate([
-            'action' => ['required', Rule::in(['create', 'update', 'delete', 'link', 'roll', 'damage', 'heal', 'temporary-hp'])],
+            'action' => ['required', Rule::in(['create', 'update', 'delete', 'link', 'roll', ...Dnd2024Actions::HEALTH, ...Dnd2024Actions::RECOVERY])],
             'character_id' => ['required_unless:action,create', 'integer'],
             'expected_revision' => ['required_unless:action,create', 'integer', 'min:1'],
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
@@ -65,18 +66,32 @@ class CharacterController extends Controller
             'token_id' => ['required_if:action,link', 'integer'],
             'token_revision' => ['required_if:action,link', 'integer', 'min:1'],
             'unlink' => ['sometimes', 'boolean'],
-            'check_kind' => ['required_if:action,roll', Rule::in(['ability', 'skill', 'save', 'initiative', 'spell-attack'])],
+            'check_kind' => ['required_if:action,roll', Rule::in(['ability', 'skill', 'save', 'initiative', 'spell-attack', 'weapon-attack', 'weapon-damage', 'weapon-critical', 'weapon-extra'])],
             'check_key' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'item_index' => [Rule::requiredIf(fn () => $request->input('action') === 'roll' && is_string($request->input('check_kind')) && str_starts_with($request->input('check_kind'), 'weapon-')), 'integer', 'between:0,39'],
+            'weapon_use' => ['sometimes', Rule::in(['normal', 'versatile', 'thrown'])],
             'roll_mode' => ['sometimes', Rule::in(['normal', 'advantage', 'disadvantage'])],
             'manual_adjustment' => ['sometimes', 'integer', 'between:-100,100'],
-            'amount' => ['required_if:action,damage,heal,temporary-hp', 'integer', 'between:1,1000000'],
+            'amount' => [Rule::requiredIf(fn () => in_array($request->input('action'), ['heal', 'temporary-hp'], true) || ($request->input('action') === 'damage' && ! $request->has('damage_parts'))), 'integer', 'between:1,1000000'],
             'damage_type' => ['sometimes', 'nullable', Rule::in(array_keys(Dnd2024::DAMAGE_TYPES))],
+            'damage_roll_id' => ['required_if:action,apply-roll-damage', 'integer', 'min:1'],
+            'damage_parts' => ['sometimes', 'prohibited_unless:action,damage', 'array', 'list', 'min:1', 'max:10'],
+            'damage_parts.*' => ['array:amount,type'],
+            'damage_parts.*.amount' => ['required', 'integer', 'between:1,1000000'],
+            'damage_parts.*.type' => ['nullable', Rule::in(array_keys(Dnd2024::DAMAGE_TYPES))],
+            'hit_die_indices' => ['sometimes', 'array', 'list', 'max:20'],
+            'hit_die_indices.*' => ['integer', 'between:0,19'],
+            'resource_index' => ['required_if:action,spend-resource', 'integer', 'between:0,19'],
+            'resource_cost' => ['sometimes', 'integer', 'between:1,1000000'],
+            'spell_index' => ['required_if:action,cast-spell', 'integer', 'between:0,199'],
+            'slot_level' => ['sometimes', 'nullable', 'integer', 'between:1,9'],
+            'override' => ['sometimes', 'boolean'],
             ...CharacterSheet::rules(),
         ]);
         $key = $input['idempotency_key'];
 
         return response()->json($sync->execute($room, $request->user(), 'character-command', $key, $input,
-            function (string $commandId) use ($request, $room, $sync, $projection, $input, $key) {
+            function (string $commandId) use ($request, $room, $sync, $projection, $actions, $input, $key) {
                 $manager = Gate::allows('manage', $room);
                 $action = $input['action'];
                 if ($action === 'create') {
@@ -95,21 +110,11 @@ class CharacterController extends Controller
                 if ($action === 'roll') {
                     return $this->sheetRoll($room, $request->user(), $character, $sync, $commandId, $key, $input);
                 }
-                if (in_array($action, ['damage', 'heal', 'temporary-hp'], true)) {
-                    abort_unless(($character->sheet_data['template'] ?? null) === Dnd2024::TEMPLATE, 422, 'Escolha uma ficha D&D 2024.');
-                    $sheet = $character->sheet_data;
-                    $before = ['hp' => $character->hp_current, 'temporary' => $sheet['identity']['temp_hp'] ?? 0];
-                    $health = Dnd2024::health($sheet, $before['hp'], $character->hp_max, $action, (int) $input['amount'], $input['damage_type'] ?? null);
-                    $sheet['identity']['temp_hp'] = $health['temporary'];
-                    $character->update(['sheet_data' => $sheet, 'hp_current' => $health['hp'], 'revision' => $character->revision + 1]);
-                    $sync->record($room, 'masters', 'characters.health.changed', (string) $character->id, $character->revision, $commandId, $key, [
-                        'action' => $action, 'actor_id' => $request->user()->id,
-                        'amount' => (int) $input['amount'], 'damage_type' => $input['damage_type'] ?? null,
-                        'before' => $before, 'after' => $health,
-                    ]);
-                    $sync->record($room, 'room', 'characters.changed', null, null, $commandId, $key, []);
-
-                    return ['characterId' => $character->id, 'revision' => $character->revision];
+                if (in_array($action, Dnd2024Actions::HEALTH, true)) {
+                    return $actions->changeHealth($room, $request->user(), $character, $input, $commandId, $key);
+                }
+                if (in_array($action, Dnd2024Actions::RECOVERY, true)) {
+                    return $actions->recover($room, $request->user(), $character, $input, $commandId, $key);
                 }
                 $fields = array_intersect_key($input, array_flip(['name', 'notes', 'attributes', 'resources', 'sheet_data', 'hp_current', 'hp_max', 'assigned_user_id', 'portrait_asset_id', 'is_public']));
                 if (array_key_exists('sheet_data', $fields)) {
@@ -247,15 +252,34 @@ class CharacterController extends Controller
 
     private function sheetRoll(Room $room, User $actor, RoomCharacter $character, RoomSyncService $sync, string $commandId, string $key, array $input): array
     {
-        [$label, $bonus] = Dnd2024::check($character->sheet_data ?: [], $input['check_kind'], $input['check_key'] ?? null);
+        $sheet = $character->sheet_data ?: [];
+        $kind = $input['check_kind'];
         $manual = (int) ($input['manual_adjustment'] ?? 0);
-        $base = match ($input['roll_mode'] ?? 'normal') {
-            'advantage' => '2d20kh1',
-            'disadvantage' => '2d20kl1',
-            default => '1d20',
-        };
-        $expression = $base.sprintf('%+d', $bonus).($manual !== 0 ? sprintf('%+d', $manual) : '');
+        $mode = $input['roll_mode'] ?? 'normal';
+        $metadata = [];
+        if (str_starts_with($kind, 'weapon-')) {
+            $weapon = Dnd2024Weapons::roll($sheet, (int) $input['item_index'], $kind, $mode, $manual, $input['weapon_use'] ?? 'normal');
+            $expression = $weapon['expression'];
+            $label = $weapon['label'];
+            $bonus = $weapon['modifier'];
+            $metadata = [
+                'weapon_name' => $weapon['weapon_name'], 'weapon_use' => $weapon['weapon_use'],
+                'damage_type' => $weapon['damage_type'], 'roll_kind' => $kind === 'weapon-attack' ? 'attack' : 'damage',
+                'critical' => $kind === 'weapon-critical',
+            ];
+        } else {
+            [$label, $bonus] = Dnd2024::check($sheet, $kind, $input['check_key'] ?? null);
+            $base = match ($mode) {
+                'advantage' => '2d20kh1',
+                'disadvantage' => '2d20kl1',
+                default => '1d20',
+            };
+            $expression = $base.sprintf('%+d', $bonus).($manual !== 0 ? sprintf('%+d', $manual) : '');
+        }
         $result = app(DiceExpression::class)->roll($expression);
+        if (($metadata['roll_kind'] ?? '') === 'damage') {
+            $result['total'] = max(0, $result['total']);
+        }
         $roll = DiceRoll::query()->create([
             'room_id' => $room->id, 'user_id' => $actor->id, 'command_id' => $commandId, 'roll_index' => 0, ...$result,
         ]);
@@ -264,6 +288,7 @@ class CharacterController extends Controller
             'character_name' => $character->name, 'purpose' => $label,
             'sheet_modifier' => $bonus, 'manual_adjustment' => $manual,
             'created_at' => $roll->created_at->toIso8601String(),
+            ...$metadata,
         ];
         $sync->record($room, 'masters', 'dice.rolled', (string) $roll->id, 1, $commandId, $key, $payload);
         if (! Gate::forUser($actor)->allows('manage', $room)) {

@@ -46,7 +46,7 @@ final class Dnd2024
         $prefix = 'sheet_data.rules_2024';
 
         return [
-            $prefix => ['sometimes', 'prohibited_unless:sheet_data.template,'.self::TEMPLATE, 'array:level,skills,armor,base_ac,shield,ac_override,initiative_override,damage_traits'],
+            $prefix => ['sometimes', 'prohibited_unless:sheet_data.template,'.self::TEMPLATE, 'array:level,skills,armor,base_ac,shield,ac_override,initiative_override,damage_traits,weapons,hit_dice_pools,slot_recovery'],
             "$prefix.level" => ['sometimes', 'integer', 'between:1,20'],
             "$prefix.skills" => ['sometimes', 'array:'.implode(',', array_keys(self::SKILLS))],
             "$prefix.skills.*" => [Rule::in(['none', 'proficient', 'expertise'])],
@@ -57,6 +57,8 @@ final class Dnd2024
             "$prefix.initiative_override" => ['sometimes', 'nullable', 'integer', 'between:-100,100'],
             "$prefix.damage_traits" => ['sometimes', 'array:'.implode(',', array_keys(self::DAMAGE_TYPES))],
             "$prefix.damage_traits.*" => [Rule::in(['normal', 'resistance', 'immunity', 'vulnerability'])],
+            ...Dnd2024Weapons::rules(),
+            ...Dnd2024Recovery::rules(),
         ];
     }
 
@@ -71,6 +73,8 @@ final class Dnd2024
             'ac_override' => isset($input['ac_override']) ? (int) $input['ac_override'] : null,
             'initiative_override' => isset($input['initiative_override']) ? (int) $input['initiative_override'] : null,
             'damage_traits' => (object) ($input['damage_traits'] ?? []),
+            'weapons' => Dnd2024Weapons::normalize($input['weapons'] ?? []),
+            ...Dnd2024Recovery::normalize($input),
         ];
     }
 
@@ -140,15 +144,7 @@ final class Dnd2024
         $temporary = $sheet['identity']['temp_hp'] ?? 0;
         $adjusted = $amount;
         if ($action === 'damage') {
-            $traits = (array) ($sheet['rules_2024']['damage_traits'] ?? []);
-            $adjusted = match ($traits[$damageType ?? ''] ?? 'normal') {
-                'resistance' => intdiv($amount, 2),
-                'immunity' => 0,
-                'vulnerability' => $amount * 2,
-                default => $amount,
-            };
-            $current = max(0, $current - max(0, $adjusted - $temporary));
-            $temporary = max(0, $temporary - $adjusted);
+            return self::damage($sheet, $current, [['amount' => $amount, 'type' => $damageType]]);
         } elseif ($action === 'heal') {
             $current = min($maximum, $current + $amount);
         } else {
@@ -156,5 +152,31 @@ final class Dnd2024
         }
 
         return ['hp' => $current, 'temporary' => $temporary, 'adjusted' => $adjusted];
+    }
+
+    public static function damage(array $sheet, int $current, array $components): array
+    {
+        $totals = [];
+        foreach ($components as $component) {
+            $type = $component['type'] ?? '';
+            $totals[$type] = ($totals[$type] ?? 0) + (int) $component['amount'];
+        }
+        $traits = (array) ($sheet['rules_2024']['damage_traits'] ?? []);
+        $adjusted = 0;
+        foreach ($totals as $type => $amount) {
+            $adjusted += match ($traits[$type] ?? 'normal') {
+                'resistance' => intdiv($amount, 2),
+                'immunity' => 0,
+                'vulnerability' => $amount * 2,
+                default => $amount,
+            };
+        }
+        $temporary = $sheet['identity']['temp_hp'] ?? 0;
+
+        return [
+            'hp' => max(0, $current - max(0, $adjusted - $temporary)),
+            'temporary' => max(0, $temporary - $adjusted),
+            'adjusted' => $adjusted,
+        ];
     }
 }

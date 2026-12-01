@@ -1,5 +1,25 @@
 # Relatório de testes
 
+## Ciclo 3
+
+30/11/2026. O baseline de `d3b4856` passou com 87 testes e 1.038 asserções. A suíte atual passou com **117 testes e 1.273 asserções** no PostgreSQL `freecast_test`. Uma tentativa de testes unitários ocorreu durante a partida do PostgreSQL e registrou falhas de conexão. A primeira suíte completa encontrou um erro de fixture no teste de anexos. A imagem sintética passou a incluir largura e altura. [Medição de desempenho](PERFORMANCE_REPORT.md).
+
+`Dnd2024WeaponsTest`, `Dnd2024RecoveryTest` e `Dnd2024Cycle3Test` cobrem fórmulas, armas salvas, audiência, comandos e permissões, aplicação de cartão, dano composto, reversão, consumo, recuperação e persistência. `RoomRealtimeTest` cobre cursor, ocultação de mensagens privadas, reprodução de eventos e alteração de visibilidade dos anexos. Revisões obsoletas e repetição de recibos são exercitadas em sequência. Contenção realmente simultânea segue pendente.
+
+`npm.cmd run build -- --configLoader runner` passou com type checking. Playwright MCP fez login no ambiente isolado e preencheu o editor de armas numa ficha D&D 2024. A regressão `cycle2.spec.ts` aprovou as 36 etapas em Chromium. A primeira rodada de `cycle3.spec.ts` encontrou um nome de arma ausente no cartão e gerou um trace em `test-results/parte4d-cycle3`. O componente passou a exibir o campo persistido no evento.
+
+O cenário do Ciclo 3 passou em 1,3 minuto com três contextos Chromium em 1366 × 850. Verificou a privacidade de cartões, dano e reversão, conjuração, consumo e recuperação de recursos, descanso curto e longo, recarga e paginação visível. Os traces das tentativas intermediárias estão em `test-results/parte4d-cycle3-verified` e `test-results/parte4d-cycle3-final`. A repetição em `test-results/parte4d-cycle3-evidence` também verificou as cores dos seletores no tema escuro e salvou as capturas abaixo. [Roteiro e cobertura](../audit/CYCLE_03_REPORT.md#d-testes-e-roteiro-de-50-etapas) · [Cartão](../audit/cycle3-cartao-critico-mestre.png) · [Ficha reaberta](../audit/cycle3-descanso-persistido.png).
+
+O campo de texto da classe recebeu o mesmo fundo escuro após a captura. Uma checagem isolada em Chromium confirmou a cor e o fundo do campo e do seletor no CSS do build de desenvolvimento. Os serviços de navegador foram encerrados e os assets locais recompilados.
+
+Para repetir, confira o banco e o storage com o executor e siga [Reproduzir em Windows](#reproduzir-em-windows). Execute os comandos abaixo com os serviços de validação ativos e as variáveis de teste carregadas.
+
+```powershell
+$env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle3'
+$env:PLAYWRIGHT_LIST_PRINT_STEPS = '1'
+npx.cmd playwright test tests/Browser/cycle2.spec.ts tests/Browser/cycle3.spec.ts
+```
+
 ## Ciclo 2
 
 O baseline do commit `2518bca` reproduziu 81 testes e 960 asserções. Após biblioteca, ficha 2024 e combate, a suíte final passou com 87 testes e 1.038 asserções. PostgreSQL `freecast_test` e disco dedicado foram conferidos pelo executor. O build com type checking passou usando `npm.cmd run build -- --configLoader runner`. Os dois scripts operacionais passaram. O benchmark reproduziu 4 consultas no histórico e 11 na cena. [Medições](PERFORMANCE_REPORT.md).

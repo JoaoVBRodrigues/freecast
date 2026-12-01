@@ -84,6 +84,66 @@ class RoomRealtimeTest extends TestCase
         ]);
     }
 
+    public function test_history_cursor_exhaustion_and_attachment_visibility_after_changes(): void
+    {
+        [$owner, $player, $other, $room] = $this->roomWithMembers();
+        $asset = RoomAsset::query()->create([
+            'room_id' => $room->id,
+            'uploaded_by' => $owner->id,
+            'kind' => RoomAsset::KIND_TOKEN,
+            'name' => 'Ilustração histórica',
+            'path' => 'synthetic/history.png',
+            'mime_type' => 'image/png',
+            'size' => 100,
+            'width' => 64,
+            'height' => 64,
+        ]);
+        $store = route('rooms.messages.store', $room);
+        $this->actingAs($owner)->postJson($store, [
+            'body' => 'Antiga com ilustração',
+            'asset_ids' => [$asset->id],
+            'idempotency_key' => 'history-pagination-first',
+        ])->assertOk();
+        $this->postJson($store, [
+            'body' => 'Bilhete reservado',
+            'message_type' => 'private',
+            'recipient_user_id' => $player->id,
+            'idempotency_key' => 'history-pagination-private',
+        ])->assertOk();
+        foreach (['Intermediária', 'Mais recente'] as $index => $body) {
+            $this->postJson($store, ['body' => $body, 'idempotency_key' => 'history-pagination-latest-'.$index])->assertOk();
+        }
+        $secondRoom = Room::query()->create(['owner_id' => $owner->id, 'title' => 'Outra mesa', 'system' => 'Teste']);
+        $secondRoom->memberships()->create(['user_id' => $owner->id, 'role' => 'owner']);
+        $this->postJson(route('rooms.messages.store', $secondRoom), [
+            'body' => 'Registro da outra mesa',
+            'idempotency_key' => 'history-pagination-other-room',
+        ])->assertOk();
+
+        $history = route('rooms.messages.history', $room);
+        $this->actingAs($other)->getJson(route('rooms.messages.history', $secondRoom))->assertForbidden();
+        $this->actingAs($other)->getJson($history)->assertJsonPath('messages.0.assets.0.id', $asset->id);
+        $asset->update(['is_master_only' => true]);
+        $page = $this->getJson($history.'?limit=2')->assertOk()
+            ->assertJsonPath('messages.0.body', 'Intermediária')
+            ->assertJsonPath('messages.1.body', 'Mais recente');
+        $this->getJson($history.'?limit=2&before='.$page->json('nextBefore'))->assertOk()
+            ->assertJsonCount(1, 'messages')
+            ->assertJsonPath('messages.0.body', 'Antiga com ilustração')
+            ->assertJsonPath('messages.0.assets', [])
+            ->assertJsonPath('nextBefore', null);
+        $this->getJson(route('rooms.events', $room))->assertOk()
+            ->assertJsonPath('events.0.payload.assets', [])
+            ->assertDontSee('Bilhete reservado')
+            ->assertDontSee($asset->name);
+        $this->actingAs($player)->getJson($history)->assertSee('Bilhete reservado')->assertDontSee($asset->name);
+        $this->actingAs($owner)->getJson($history)
+            ->assertJsonPath('messages.0.assets.0.id', $asset->id)
+            ->assertDontSee('Registro da outra mesa');
+        $asset->delete();
+        $this->getJson($history)->assertOk()->assertJsonPath('messages.0.assets', []);
+    }
+
     public function test_macro_name_uses_documented_precedence_while_button_runs_selected_scope(): void
     {
         [$owner, $player, , $room] = $this->roomWithMembers();

@@ -126,8 +126,10 @@ class RoomController extends Controller
                     ->orWhere('recipient_user_id', $request->user()->id);
             })
             ->latest('id')
-            ->limit(50)
-            ->get()
+            ->limit(51)
+            ->get();
+        $historyHasMore = $messages->count() > 50;
+        $messages = $messages->take(50)
             ->reverse()
             ->values();
 
@@ -183,6 +185,7 @@ class RoomController extends Controller
                     'role' => $membership->role,
                 ])
                 ->values(),
+            'history_before' => $historyHasMore ? $messages->first()?->id : null,
             'messages' => $messages->map(fn (RoomMessage $message) => [
                     'id' => $message->id,
                     'author_id' => $message->user_id,

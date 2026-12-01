@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import CharacterPanel from '@/Components/CharacterPanel.vue';
+import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
+import { damageTypes } from '@/characterSheet';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -44,6 +46,10 @@ interface RoomMessage {
     purpose?: string;
     sheet_modifier?: number;
     manual_adjustment?: number;
+    weapon_name?: string;
+    damage_type?: keyof typeof damageTypes | null;
+    roll_kind?: 'attack' | 'damage';
+    critical?: boolean;
     components?: Array<{ kind: string; sign: number; count?: number; sides?: number; results?: number[]; kept_results?: number[]; value?: number; subtotal: number }>;
     total?: number;
     pending?: boolean;
@@ -79,6 +85,7 @@ const props = defineProps<{
     can_manage: boolean;
     members: RoomMember[];
     messages: RoomMessage[];
+    history_before: number | null;
     macros: Macro[];
     library_assets: Array<{ id: number; name: string; url: string }>;
     panels: Record<string, boolean>;
@@ -95,8 +102,16 @@ const messageEditor = ref<HTMLTextAreaElement | null>(null);
 const recipientId = ref<number | null>(null);
 const selectedAssetIds = ref<number[]>([]);
 const messageError = ref('');
-const historyBefore = ref<number | null>(props.messages[0]?.id ?? null);
+const historyBefore = ref(props.history_before);
+const initialMessageId = props.messages.at(-1)?.id ?? 0;
 const historyLoading = ref(false);
+interface DamageTarget { id: number; name: string; revision: number; hp_current: number; hp_max: number; sheet_rules?: unknown }
+const damageRoll = ref<RoomMessage | null>(null);
+const damageTargets = ref<DamageTarget[]>([]);
+const damageTargetId = ref<number | null>(null);
+const damageBusy = ref(false);
+const damageError = ref('');
+const damageNotice = ref('');
 const onlineMembers = ref<number[]>([]);
 const macroName = ref('');
 const macroBody = ref('');
@@ -168,7 +183,8 @@ function applyEvent(event: RoomSyncEnvelope): void {
     if (event.type === 'characters.changed' || event.type.startsWith('map.')) characterVersion.value++;
 
     if (event.type === 'message.created') {
-        upsertMessage({ ...(payload as unknown as RoomMessage), command_id: event.commandId });
+        const message = payload as unknown as RoomMessage;
+        if (message.id > initialMessageId) upsertMessage({ ...message, command_id: event.commandId });
     } else if (event.type === 'dice.rolled') {
         upsertMessage({
             ...(payload as unknown as RoomMessage),
@@ -302,17 +318,62 @@ async function loadOlderMessages(): Promise<void> {
         });
         const older = response.data.messages as RoomMessage[];
         const list = document.querySelector('.chat-history');
-        const oldHeight = list?.scrollHeight ?? 0;
+        const distanceFromBottom = list ? list.scrollHeight - list.scrollTop : 0;
         const currentKeys = new Set(messageList.value.map(messageKey));
         messageList.value = [...older.filter((item) => !currentKeys.has(messageKey(item))), ...messageList.value];
         historyBefore.value = response.data.nextBefore;
         await nextTick();
-        if (list) list.scrollTop = list.scrollHeight - oldHeight;
+        if (list) list.scrollTop = list.scrollHeight - distanceFromBottom;
     } catch (error) {
         messageError.value = 'Não foi possível carregar o histórico anterior.';
         console.error('Falha ao carregar histórico.', error);
     } finally {
         historyLoading.value = false;
+    }
+}
+
+async function loadDamageTargets() {
+    const { data } = await axios.get<{ characters: DamageTarget[] }>(`/mesas/${props.room.id}/personagens`);
+    damageTargets.value = data.characters.filter(character => character.sheet_rules);
+}
+
+async function openDamage(roll: RoomMessage) {
+    damageRoll.value = roll;
+    damageTargetId.value = null;
+    damageTargets.value = [];
+    damageError.value = '';
+    damageNotice.value = '';
+    damageBusy.value = true;
+    try {
+        await loadDamageTargets();
+    } catch {
+        damageError.value = 'Não foi possível carregar os alvos.';
+    } finally {
+        damageBusy.value = false;
+    }
+}
+
+async function applyDamage() {
+    const roll = damageRoll.value;
+    const target = damageTargets.value.find(character => character.id === damageTargetId.value);
+    if (!roll || !target || damageBusy.value) return;
+    damageBusy.value = true;
+    damageError.value = '';
+    try {
+        const { data } = await axios.post(`/mesas/${props.room.id}/personagens/comandos`, {
+            action: 'apply-roll-damage', character_id: target.id, expected_revision: target.revision,
+            damage_roll_id: roll.id, idempotency_key: crypto.randomUUID(),
+        });
+        characterVersion.value++;
+        damageNotice.value = `${target.name}: ${data.summary.hp}/${target.hp_max} PV.`;
+        damageRoll.value = null;
+    } catch (error) {
+        damageError.value = axios.isAxiosError(error) ? (error.response?.data.message ?? 'Não foi possível aplicar o dano.') : 'Não foi possível aplicar o dano.';
+        if (axios.isAxiosError(error) && error.response?.status === 409) {
+            await loadDamageTargets().catch(() => { damageTargets.value = []; });
+        }
+    } finally {
+        damageBusy.value = false;
     }
 }
 
@@ -491,7 +552,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <time>{{ timestamp(item.created_at) }}</time>
                                 </header>
                                 <template v-if="item.message_type === 'roll'">
-                                    <p v-if="item.character_name"><strong>{{ item.character_name }} · {{ item.purpose }}</strong></p>
+                                    <p v-if="item.character_name"><strong>{{ item.character_name }} · {{ item.purpose }}<template v-if="item.weapon_name"> · {{ item.weapon_name }}</template></strong></p>
                                     <p><strong>/r {{ item.expression }} = {{ item.total }}</strong></p>
                                     <small v-if="item.sheet_modifier !== undefined">Ficha {{ item.sheet_modifier >= 0 ? '+' : '' }}{{ item.sheet_modifier }}<template v-if="item.manual_adjustment"> · Ajuste manual {{ item.manual_adjustment >= 0 ? '+' : '' }}{{ item.manual_adjustment }}</template></small>
                                     <small v-for="(component, index) in item.components" :key="index">
@@ -499,6 +560,8 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                         <span v-if="component.kept_results"> · Mantidos: {{ component.kept_results.join(', ') }}</span>
                                         ({{ component.subtotal >= 0 ? '+' : '' }}{{ component.subtotal }})
                                     </small>
+                                    <small v-if="item.roll_kind === 'damage' && item.damage_type">Dano {{ damageTypes[item.damage_type] }}<template v-if="item.critical"> · Crítico</template></small>
+                                    <button v-if="can_manage && item.roll_kind === 'damage'" type="button" :disabled="damageBusy" @click="openDamage(item)">Aplicar dano do cartão</button>
                                 </template>
                                 <p v-else v-html="formatMessageBody(item.body)"></p>
                                 <a v-for="asset in item.assets ?? []" :key="asset.id" class="chat-asset-link" :href="asset.url" target="_blank" rel="noreferrer">
@@ -555,6 +618,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                             </button>
                         </div>
                         <p v-if="messageError" class="field-error" role="alert">{{ messageError }}</p>
+                        <p v-if="damageNotice" role="status">{{ damageNotice }}</p>
                     </form>
                 </section>
 
@@ -589,6 +653,18 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                     <div class="participant-note"><LockKeyhole :size="11" /> Apenas participantes veem esta mesa.</div>
                 </aside>
             </div>
+            <WorkspaceDialog :open="!!damageRoll" title="Aplicar dano da rolagem" @close="!damageBusy && (damageRoll = null)">
+                <form v-if="damageRoll" class="damage-roll-form" @submit.prevent="applyDamage">
+                    <p>{{ damageRoll.weapon_name }} · {{ damageRoll.total }} de dano</p>
+                    <label>Alvo do dano <select v-model="damageTargetId" :disabled="damageBusy" required>
+                        <option :value="null" disabled>Selecione</option>
+                        <option v-for="target in damageTargets" :key="target.id" :value="target.id">{{ target.name }} · {{ target.hp_current }}/{{ target.hp_max }} PV</option>
+                    </select></label>
+                    <p v-if="!damageBusy && !damageTargets.length && !damageError">Nenhuma ficha D&D 2024 disponível.</p>
+                    <p v-if="damageError" class="field-error" role="alert">{{ damageError }}</p>
+                    <button type="submit" :disabled="damageBusy || damageTargetId === null">Aplicar dano</button>
+                </form>
+            </WorkspaceDialog>
         </section>
     </AppLayout>
 </template>

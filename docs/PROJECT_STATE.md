@@ -1,8 +1,15 @@
 # Estado do Freecast
 
-Referência de retomada em 30/11/2026. O produto mantém a base Laravel 12 / Vue 3 / PostgreSQL / Reverb. O Ciclo 2 parte de `2518bca`. O [relatório de recuperação](audit/FINAL_AUDIT.md) preserva o histórico anterior.
+Referência de retomada em 30/11/2026. O produto mantém a base Laravel 12 / Vue 3 / PostgreSQL / Reverb. O Ciclo 3 parte de `d3b4856`. O [relatório do Ciclo 3](audit/CYCLE_03_REPORT.md) reúne resultados e limites.
 
 ## Mudanças desta rodada
+
+- **Armas.** Na ficha D&D 2024, abra **Armas e ataques**, cadastre arma, dados e tipo de dano, então salve. Reabra a ficha para atacar normalmente, com vantagem, desvantagem ou ajuste personalizado. Dano, crítico e dano adicional têm botões separados. Os cartões chegam ao autor e aos mestres.
+- **Descansos, recursos e magias.** Cadastre dados de vida por classe. Nas abas **Contadores** e **Magias**, configure reposição, magias preparadas e espaços. Após salvar, abra **Dados de vida, descansos e recursos** para gastar contadores, conjurar e descansar. As ações usam a configuração salva.
+- **Dano e reversão.** O mestre usa **Aplicar dano do cartão**, seleciona uma ficha D&D 2024 e confirma. A ficha aceita partes de dano com tipos distintos. O mestre pode usar **Reverter última alteração de PV** enquanto a ficha estiver na revisão da ação.
+- **Histórico.** **Carregar mensagens anteriores** aparece quando há outra página autorizada. Mensagens privadas entram apenas nas páginas do autor e destinatário. O histórico e a recuperação HTTP consultam a visibilidade atual dos anexos.
+
+### Histórico do Ciclo 2
 
 - **Biblioteca.** Abra **Mapas e biblioteca**. Em **Organizar pastas**, crie pastas e subpastas. Selecione uma pasta e use **Configurar pasta** para movê-la ou tornar privada. **Novo documento** oferece título, Markdown básico, pasta e opção **Somente mestre**. **Editar documento** também permite movê-lo. **Compartilhar handout** dá acesso direto aos jogadores marcados. Desmarque e salve para recolher.
 - **D&D 2024.** Em **Novo personagem**, escolha **D&D 2024**. Preencha atributos, nível e proficiências, atribua a ficha e salve. Ao reabri-la, **Rolar pela ficha** usa os valores salvos e publica um cartão para o autor e os mestres. Fichas básicas e D&D 5e continuam disponíveis.
@@ -32,6 +39,6 @@ O comando de migration dispensa seed. A migração `2026_11_30_000100_add_campai
 
 ## Pendências
 
-A próxima fatia é **ações complementares da ficha D&D 2024**. Ataques com arma, dados de vida, descansos, automação de magias, iniciativa coletiva e reversão de dano seguem pendentes. A biblioteca precisa de vínculos de mapas e fichas, ordenação, busca de conteúdo e política para mudança de visibilidade de imagens usadas no histórico. Consulte o [relatório do Ciclo 2](audit/CYCLE_02_REPORT.md) para o resultado do fluxo de 36 etapas.
+A próxima fatia começa por **condições e concentração**, seguida de **personagem ativo, NPC e chat narrativo**. Faltam efeitos de magia, iniciativa coletiva e controle de turnos. A biblioteca ainda precisa de vínculos de mapas e fichas, ordenação, busca de conteúdo e tratamento das mudanças de visibilidade em sessões já abertas. Consulte o [relatório do Ciclo 3](audit/CYCLE_03_REPORT.md) para o roteiro atual e o [relatório do Ciclo 2](audit/CYCLE_02_REPORT.md) para a validação anterior.
 
 [Matriz de requisitos](FEATURE_MATRIX.md) · [Roadmap](ROADMAP.md) · [Arquitetura](architecture/ARCHITECTURE.md) · [Relatório final](audit/FINAL_AUDIT.md).

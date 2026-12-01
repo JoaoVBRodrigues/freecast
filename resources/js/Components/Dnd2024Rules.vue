@@ -11,6 +11,18 @@ const manual = ref(0);
 const health = ref('damage');
 const amount = ref(1);
 const damageType = ref('');
+const extraDamage = ref<Array<{ amount: number; type: string }>>([]);
+const validAmount = (value: number) => Number.isInteger(value) && value >= 1 && value <= 1000000;
+function applyHealth() {
+    if (health.value === 'damage' && extraDamage.value.length) {
+        emit('command', { action: 'damage', damage_parts: [
+            { amount: amount.value, type: damageType.value || null },
+            ...extraDamage.value.map(part => ({ amount: part.amount, type: part.type || null })),
+        ] });
+        return;
+    }
+    emit('command', { action: health.value, amount: amount.value, damage_type: health.value === 'damage' && damageType.value ? damageType.value : null });
+}
 const signed = (value: number) => value >= 0 ? `+${value}` : String(value);
 </script>
 
@@ -61,8 +73,16 @@ const signed = (value: number) => value >= 0 ? `+${value}` : String(value);
                 <label>Ação de pontos de vida <select v-model="health"><option value="damage">Dano</option><option value="heal">Cura</option><option value="temporary-hp">PV temporários</option></select></label>
                 <label>Quantidade de PV <input v-model.number="amount" type="number" min="1" max="1000000" /></label>
                 <label v-if="health === 'damage'">Tipo de dano <select v-model="damageType"><option value="">Sem tipo</option><option v-for="(label, type) in damageTypes" :key="type" :value="type">{{ label }}</option></select></label>
-                <button type="button" :disabled="busy || !Number.isInteger(amount) || amount < 1" @click="emit('command', { action: health, amount, damage_type: health === 'damage' && damageType ? damageType : null })">Aplicar alteração de PV</button>
+                <button type="button" :disabled="busy || !validAmount(amount) || (health === 'damage' && extraDamage.some(part => !validAmount(part.amount)))" @click="applyHealth">Aplicar alteração de PV</button>
             </div>
+            <template v-if="health === 'damage'">
+                <div v-for="(part, index) in extraDamage" :key="index" class="rule-fields">
+                    <label>Dano adicional {{ index + 1 }} <input v-model.number="part.amount" type="number" min="1" max="1000000" /></label>
+                    <label>Tipo do dano adicional {{ index + 1 }} <select v-model="part.type"><option value="">Sem tipo</option><option v-for="(label, type) in damageTypes" :key="type" :value="type">{{ label }}</option></select></label>
+                    <button type="button" @click="extraDamage.splice(index, 1)">Remover dano adicional {{ index + 1 }}</button>
+                </div>
+                <button type="button" :disabled="extraDamage.length >= 9" @click="extraDamage.push({ amount: 1, type: '' })">Adicionar parte de dano</button>
+            </template>
         </template>
     </fieldset>
 </template>
