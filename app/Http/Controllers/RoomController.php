@@ -145,14 +145,8 @@ class RoomController extends Controller
             })
             ->orderBy('scope')
             ->orderBy('name')
-            ->get(['id', 'scope', 'name', 'body', 'revision'])
-            ->map(fn (RoomMacro $macro) => [
-                'id' => $macro->id,
-                'scope' => $macro->scope,
-                'name' => $macro->name,
-                'body' => $macro->body,
-                'revision' => $macro->revision,
-            ]);
+            ->get(['id', 'scope', 'name', 'body', 'definition', 'revision'])
+            ->map(fn (RoomMacro $macro) => $macro->projection());
 
         $libraryAssets = $room->assets()
             ->with('folder')

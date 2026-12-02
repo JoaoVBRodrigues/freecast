@@ -1,5 +1,9 @@
 # Progresso da implementação
 
+## Ciclo 5 · Automação, biblioteca e grupos (2/12/2026)
+
+O recorte acrescenta dano e cura de magias salvas com concentração vinculada, iniciativa coletiva com desempate, vínculos de mapa e ficha, conversa em grupo privado e macros estruturadas v1. Resultados de testes e etapas pendentes constam no [relatório do Ciclo 5](../docs/audit/CYCLE_05_REPORT.md).
+
 ## Ciclo 4C — estabilização (1/12/2026)
 
 Arraste e descanso voltaram a passar nas suítes dos Ciclos 2 e 3. A regressão de personagens também passou. O ciclo ajustou a reconciliação das revisões e dos eventos e a projeção de personas, condições e concentração. [Relatório, testes e limites](../docs/audit/CYCLE_04C_REPORT.md).

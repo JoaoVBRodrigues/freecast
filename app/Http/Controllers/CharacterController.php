@@ -76,6 +76,7 @@ class CharacterController extends Controller
             'amount' => [Rule::requiredIf(fn () => in_array($request->input('action'), ['heal', 'temporary-hp'], true) || ($request->input('action') === 'damage' && ! $request->has('damage_parts'))), 'integer', 'between:1,1000000'],
             'damage_type' => ['sometimes', 'nullable', Rule::in(array_keys(Dnd2024::DAMAGE_TYPES))],
             'damage_roll_id' => ['required_if:action,apply-roll-damage', 'integer', 'min:1'],
+            'spell_cast_id' => ['required_if:action,apply-spell-effect', 'uuid'],
             'damage_parts' => ['sometimes', 'prohibited_unless:action,damage', 'array', 'list', 'min:1', 'max:10'],
             'damage_parts.*' => ['array:amount,type'],
             'damage_parts.*.amount' => ['required', 'integer', 'between:1,1000000'],
@@ -202,12 +203,15 @@ class CharacterController extends Controller
     {
         Gate::authorize('manage', $room);
         $input = $request->validate([
-            'action' => ['required', Rule::in(['start', 'end', 'add', 'remove', 'initiative', 'roll-initiative', 'next'])],
+            'action' => ['required', Rule::in(['start', 'end', 'add', 'remove', 'initiative', 'roll-initiative', 'roll-initiative-group', 'tie-break', 'next', 'previous'])],
             'expected_revision' => ['required', 'integer', 'min:1'],
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
             'character_id' => ['required_if:action,add', 'integer'],
             'token_id' => ['sometimes', 'nullable', 'integer'],
-            'participant_id' => ['required_if:action,remove,initiative,roll-initiative', 'string', 'max:100'],
+            'participant_id' => ['required_if:action,remove,initiative,roll-initiative,tie-break', 'string', 'max:100'],
+            'participant_ids' => ['sometimes', 'prohibited_unless:action,roll-initiative-group', 'array', 'list', 'min:1', 'max:50'],
+            'participant_ids.*' => ['required', 'distinct:strict', 'string', 'max:100'],
+            'direction' => ['required_if:action,tie-break', Rule::in(['earlier', 'later'])],
             'initiative' => ['required_if:action,add,initiative', 'integer', 'between:-1000000,1000000'],
         ]);
 
@@ -219,6 +223,7 @@ class CharacterController extends Controller
                     throw new ConflictHttpException('O combate foi alterado. Atualize antes de continuar.');
                 }
                 $participants = $combat->participants;
+                $previousTurn = ['round' => $combat->round, 'participant_id' => $combat->active_id];
                 switch ($input['action']) {
                     case 'add':
                         abort_unless(RoomCharacter::query()->where('room_id', $room->id)->whereKey($input['character_id'])->exists(), 422);
@@ -245,10 +250,23 @@ class CharacterController extends Controller
                         }
                         unset($participant);
                         break;
+                    case 'roll-initiative-group':
+                        $participants = $this->rollGroupInitiative($room, $request->user(), $sync, $commandId, $input, $participants);
+                        break;
+                    case 'tie-break':
+                        $index = array_search($input['participant_id'], array_column($participants, 'id'), true);
+                        abort_if($index === false, 404);
+                        $neighbor = $index + ($input['direction'] === 'earlier' ? -1 : 1);
+                        abort_unless(isset($participants[$neighbor]) && (int) $participants[$index]['initiative'] === (int) $participants[$neighbor]['initiative'], 422, 'Escolha dois participantes com a mesma iniciativa.');
+                        [$participants[$index]['order'], $participants[$neighbor]['order']] = [$participants[$neighbor]['order'], $participants[$index]['order']];
+                        break;
                     case 'remove':
                         abort_unless(collect($participants)->contains('id', $input['participant_id']), 404);
                         $this->removeParticipants($combat, fn ($p) => $p['id'] === $input['participant_id']);
                         $participants = $combat->participants;
+                        if ($combat->round > $previousTurn['round']) {
+                            $conditionActions->expireForRound($room, $combat->round);
+                        }
                         break;
                     case 'start':
                         abort_if($combat->active, 422, 'Combate já iniciado.');
@@ -269,6 +287,16 @@ class CharacterController extends Controller
                         $combat->active_id = $participants[$next]['id'];
                         $conditionActions->expireForRound($room, $combat->round);
                         break;
+                    case 'previous':
+                        abort_unless($combat->active && count($participants), 422, 'Inicie um combate com participantes.');
+                        $index = array_search($combat->active_id, array_column($participants, 'id'), true);
+                        abort_if($index === false || ($index === 0 && $combat->round <= 1), 422, 'O combate já está no primeiro turno.');
+                        if ($index === 0) {
+                            $combat->round--;
+                            $index = count($participants);
+                        }
+                        $combat->active_id = $participants[$index - 1]['id'];
+                        break;
                 }
                 usort($participants, fn ($a, $b) => [$b['initiative'], $a['order']] <=> [$a['initiative'], $b['order']]);
                 $combat->participants = $participants;
@@ -278,13 +306,50 @@ class CharacterController extends Controller
                 }
                 $combat->revision++;
                 $combat->save();
+                $currentTurn = ['round' => $combat->round, 'participant_id' => $combat->active_id];
+                if ($currentTurn !== $previousTurn) {
+                    $sync->record($room, 'masters', 'combat.turn.changed', (string) $combat->id, $combat->revision, $commandId, $input['idempotency_key'], [
+                        'action' => $input['action'],
+                        'before' => $previousTurn,
+                        'after' => $currentTurn,
+                    ]);
+                }
                 $sync->record($room, 'room', 'characters.changed', null, null, $commandId, $input['idempotency_key'], []);
 
                 return ['revision' => $combat->revision];
             }));
     }
 
-    private function sheetRoll(Room $room, User $actor, RoomCharacter $character, RoomSyncService $sync, string $commandId, string $key, array $input): array
+    private function rollGroupInitiative(Room $room, User $actor, RoomSyncService $sync, string $commandId, array $input, array $participants): array
+    {
+        $selected = $input['participant_ids'] ?? null;
+        $candidates = collect($participants)->when($selected !== null, fn ($items) => $items->whereInStrict('id', $selected));
+        abort_if($selected !== null && $candidates->count() !== count($selected), 404);
+        $sheets = RoomCharacter::query()->where('room_id', $room->id)
+            ->whereKey($candidates->pluck('character_id')->all())
+            ->get()->keyBy('id');
+        $eligible = $candidates
+            ->filter(fn ($participant) => ($sheets->get($participant['character_id'])?->sheet_data['template'] ?? null) === Dnd2024::TEMPLATE)
+            ->keyBy('id');
+        abort_if($selected !== null && $eligible->count() !== count($selected), 422, 'Selecione apenas participantes com ficha D&D 2024.');
+        abort_if($eligible->isEmpty(), 422, 'Nenhum participante elegível para rolar iniciativa.');
+        abort_if($eligible->count() > 50, 422, 'Selecione até 50 participantes por rolagem coletiva.');
+
+        $rollIndex = 0;
+        foreach ($participants as &$participant) {
+            if (! $eligible->has($participant['id'])) {
+                continue;
+            }
+            $character = $sheets->get($participant['character_id']);
+            $rolled = $this->sheetRoll($room, $actor, $character, $sync, $commandId, $input['idempotency_key'], ['check_kind' => 'initiative'], $rollIndex++);
+            $participant['initiative'] = $rolled['result']['total'];
+        }
+        unset($participant);
+
+        return $participants;
+    }
+
+    private function sheetRoll(Room $room, User $actor, RoomCharacter $character, RoomSyncService $sync, string $commandId, string $key, array $input, int $rollIndex = 0): array
     {
         $sheet = $character->sheet_data ?: [];
         $kind = $input['check_kind'];
@@ -315,7 +380,7 @@ class CharacterController extends Controller
             $result['total'] = max(0, $result['total']);
         }
         $roll = DiceRoll::query()->create([
-            'room_id' => $room->id, 'user_id' => $actor->id, 'command_id' => $commandId, 'roll_index' => 0, ...$result,
+            'room_id' => $room->id, 'user_id' => $actor->id, 'command_id' => $commandId, 'roll_index' => $rollIndex, ...$result,
         ]);
         $payload = [
             'id' => $roll->id, 'author' => $actor->name, ...$result,

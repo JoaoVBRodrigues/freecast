@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue';
-import { abilities, emptyDefense, emptyEquipment, emptySpell, type DndSheet, type Resource, type Spell } from '@/characterSheet';
+import { abilities, damageTypes, dnd2024Template, emptyDefense, emptyEquipment, emptySpell, type Ability, type DndSheet, type Resource, type Spell } from '@/characterSheet';
 import SheetFields, { type SheetField } from '@/Components/SheetFields.vue';
 import ResourceCounters from '@/Components/ResourceCounters.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
@@ -27,6 +27,32 @@ const equipmentFields = [text('name','Nome'),number('weight','Peso'),text('range
 const defenseFields = [text('name','Nome'),number('weight','Peso'),text('type','Tipo'),number('armor_class','Classe de armadura'),check('active','Em uso'),check('disadvantage','Desvantagem'),area('properties','Propriedades',2000)];
 const spellFields = [text('name','Nome da magia'),number('level','Nível da magia',0,9),check('prepared','Preparada'),text('casting_time','Tempo de formulação'),text('range','Alcance'),text('components','Componentes'),text('duration','Duração'),text('attack','Ataque'),text('save','Teste de resistência'),text('damage','Dano'),area('description','Descrição da magia',8000)];
 const editingSpell = ref<Spell | null>(null);
+function updateEffectType(event: Event) {
+    const spell = editingSpell.value;
+    if (!spell) return;
+    const type = (event.target as HTMLSelectElement).value;
+    if (type !== 'damage' && type !== 'heal') {
+        delete spell.effect;
+        return;
+    }
+    const previous = spell.effect;
+    spell.effect = {
+        version: 1,
+        type,
+        dice: previous?.dice ?? '1d6',
+        concentration: previous?.concentration ?? false,
+        ...(type === 'damage' ? { damage_type: previous?.damage_type ?? 'force', save_ability: previous?.save_ability } : {}),
+    };
+}
+
+function updateEffectSave(event: Event) {
+    const effect = editingSpell.value?.effect;
+    if (!effect) return;
+    const ability = (event.target as HTMLSelectElement).value as Ability | '';
+    if (ability) effect.save_ability = ability;
+    else delete effect.save_ability;
+}
+
 function addSpell(level:number) { if(props.sheet.spells.length >= 200) return; const spell = emptySpell(level); props.sheet.spells.push(spell); editingSpell.value = spell; }
 function addSlot(level:number) { if(!props.sheet.spell_slots.some(slot => slot.level === level)) props.sheet.spell_slots.push({level,total:0,spent:0}); }
 const modifier = (score:number) => { const value = Math.floor((score - 10)/2); return value >= 0 ? `+${value}` : String(value); };
@@ -89,6 +115,48 @@ const modifier = (score:number) => { const value = Math.floor((score - 10)/2); r
             <label v-else-if="active === 5" class="sheet-notes">Anotações privadas<textarea v-model="character.notes" aria-label="Anotações privadas" maxlength="20000" rows="16" /></label>
             <section v-else class="sheet-frame"><h3>Outros</h3><p>Importação e exportação XML ainda não estão disponíveis.</p><p>As abas preservam os dados ao navegar. Use Salvar personagem para persistir. Nome, PV, anotações e contadores são compartilhados com o registro deste personagem na mesa.</p></section>
         </div>
-        <WorkspaceDialog :open="Boolean(editingSpell)" title="Informações da magia" @close="editingSpell = null"><div v-if="editingSpell" class="spell-information"><SheetFields :model="editingSpell" :fields="spellFields" /><button type="button" @click="editingSpell = null">Concluir edição da magia</button><p class="sheet-hint">Salve a ficha para persistir a magia. Em D&D 2024, use Conjurar magia salva para consumir o espaço.</p></div></WorkspaceDialog>
+        <WorkspaceDialog :open="Boolean(editingSpell)" title="Informações da magia" @close="editingSpell = null">
+            <div v-if="editingSpell" class="spell-information">
+                <SheetFields :model="editingSpell" :fields="spellFields" />
+                <fieldset v-if="sheet.template === dnd2024Template" class="spell-effect">
+                    <legend>Efeito da magia</legend>
+                    <div class="sheet-field-grid">
+                        <label>Tipo de efeito
+                            <select :value="editingSpell.effect?.type ?? ''" aria-label="Tipo de efeito" @change="updateEffectType">
+                                <option value="">Sem efeito</option>
+                                <option value="damage">Dano</option>
+                                <option value="heal">Cura</option>
+                            </select>
+                        </label>
+                        <template v-if="editingSpell.effect">
+                            <label>Dados do efeito
+                                <input v-model.trim="editingSpell.effect.dice" maxlength="120" placeholder="Ex. 2d6+3" required />
+                            </label>
+                            <template v-if="editingSpell.effect.type === 'damage'">
+                                <label>Tipo de dano do efeito
+                                    <select v-model="editingSpell.effect.damage_type" aria-label="Tipo de dano do efeito">
+                                        <option v-for="(label, key) in damageTypes" :key="key" :value="key">{{ label }}</option>
+                                    </select>
+                                </label>
+                                <label>Resistência do alvo
+                                    <select :value="editingSpell.effect.save_ability ?? ''" aria-label="Resistência do alvo" @change="updateEffectSave">
+                                        <option value="">Sem teste</option>
+                                        <option v-for="[key, label] in abilities" :key="key" :value="key">{{ label }}</option>
+                                    </select>
+                                </label>
+                            </template>
+                            <label class="sheet-check"><input v-model="editingSpell.effect.concentration" type="checkbox" /> Exige concentração</label>
+                        </template>
+                    </div>
+                </fieldset>
+                <button type="button" @click="editingSpell = null">Concluir edição da magia</button>
+                <p class="sheet-hint">Salve a ficha para persistir a magia. Em D&D 2024, use Conjurar magia salva para consumir o espaço.</p>
+            </div>
+        </WorkspaceDialog>
     </section>
 </template>
+
+<style scoped>
+.spell-effect { margin-block: 12px; padding: 8px; border: 1px solid #707070; border-radius: 3px; }
+.spell-effect legend { padding-inline: 4px; }
+</style>

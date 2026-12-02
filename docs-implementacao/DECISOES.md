@@ -1,5 +1,11 @@
 # Decisões de implementação
 
+## Ciclo 5 · Efeitos, referências e grupos
+
+- O efeito de uma magia fica na ficha salva e segue uma estrutura versionada. A aplicação pelo mestre usa os serviços de dados, PV e revisão já empregados pelo combate.
+- A biblioteca guarda referências a mapas e fichas existentes. A política do destino permanece necessária para resolver a referência.
+- A entrada em grupo define a primeira mensagem que o integrante pode ler. Após saída e nova inclusão, começa uma nova janela. O replay leva uma solicitação de atualização e o HTTP verifica a janela e a participação atual.
+
 ## Ciclo 4C — projeções e revisão
 
 O drop busca a projeção de comandos quando ela ainda não contém a pasta renderizada. A decisão é validada novamente pelo PATCH existente. A ficha separa a revisão do rascunho da revisão confirmada no servidor. Sala e mapa recuperam lacunas sem avançar o cursor de outra audiência ou mesa. [Análise das regressões](../docs/audit/CYCLE_04_REGRESSION_ANALYSIS.md).

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Room;
 use App\Models\RoomDocument;
 use App\Models\RoomMembership;
+use App\Services\RoomLibraryReferences;
 use App\Services\RoomSyncService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class RoomLibraryController extends Controller
 {
-    public function index(Request $request, Room $room): JsonResponse
+    public function index(Request $request, Room $room, RoomLibraryReferences $references): JsonResponse
     {
         Gate::authorize('view', $room);
         $data = $request->validate(['q' => ['nullable', 'string', 'max:120']]);
@@ -29,6 +30,7 @@ class RoomLibraryController extends Controller
             'folders' => $room->assetFolders()->when(! $manager, fn (Builder $q) => $q->where('is_master_only', false))
                 ->orderBy('name')->get(['id', 'parent_id', 'name', 'is_master_only', 'private_scope', 'revision']),
             'documents' => $documents->map(fn (RoomDocument $document) => $this->documentData($document, $manager)),
+            'references' => $references->list($room, $request->user(), $manager, $search),
             'can_manage' => $manager,
             'members' => $manager ? $room->memberships()->where('role', RoomMembership::ROLE_PLAYER)->with('user:id,name')->get()
                 ->map(fn (RoomMembership $membership) => $membership->user->only(['id', 'name'])) : [],

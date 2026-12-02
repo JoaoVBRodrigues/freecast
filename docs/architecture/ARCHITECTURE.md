@@ -60,6 +60,14 @@ Descansos, consumo de recurso e conjuração salvam ficha, PV e contadores na me
 
 O chat começa com até 50 mensagens visíveis. A página anterior usa um cursor exclusivo e busca um registro adicional para detectar o fim. Na recuperação, o cliente ignora mensagens cobertas pela janela inicial e mantém a recuperação de cartões de dados. O histórico e os eventos HTTP projetam anexos em lote segundo a visibilidade atual. A política da biblioteca para transições de privacidade de imagens e o tratamento de sessões que já receberam um anexo ainda exigem revisão.
 
+## Contratos adicionados no Ciclo 5
+
+- **Ficha e efeitos.** `spells[].effect` é opcional e usa versão `1`. O comando valida o efeito salvo e registra a conjuração com audiência de mestre e autor. Aplicações passam pelo serviço de PV, com revisão do alvo, recibo do comando e vínculo entre a conjuração e o alvo no evento de auditoria. A concentração conserva referência interna à conjuração, e a projeção autorizada omite essa referência.
+- **Combate.** A ordem persistida é ajustável dentro de um empate. O avanço expira condições por rodada. A navegação para trás altera a posição do turno.
+- **Biblioteca.** Vínculos independentes apontam para registros existentes. Tanto a leitura do vínculo quanto a abertura de seu destino conferem sala, árvore e acesso atual ao original.
+- **Grupos privados.** O histórico consulta participação atual e o marcador da entrada no grupo. Eventos pessoais carregam apenas invalidação. Mensagens, resultados de dado e referências de mídia seguem pela projeção HTTP de integrantes atuais.
+- **Macros.** `room_macros.definition` guarda a definição v1 opcional. A execução do texto legado e da definição estruturada usa a mesma rota e o mesmo serviço de recibos. A macro inteira é atômica. O teste de ficha usa a ficha autorizada no servidor e publica o cartão para autor e mestres. As ações v1 se limitam a texto, rolagem e teste de ficha.
+
 ## Reconciliação no Ciclo 4C
 
 Sala e mapa compartilham um consumidor de eventos. O cursor pertence à mesa e à audiência. Eventos contíguos são aplicados no recebimento, e lacunas disparam replay HTTP em uma única requisição em andamento. A API preserva a sequência para eventos do mesmo instante. O mapa agrupa os campos que exigem reload enquanto uma visita Inertia está em andamento.

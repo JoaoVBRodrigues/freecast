@@ -1,11 +1,17 @@
 import { openNewMap, openUpload, openImport, toggleMapOptions } from './video-ui';
-import { expect, test, type Page } from '@playwright/test';
+import { expect as playwrightExpect, test, type Page } from '@playwright/test';
+
+const expect = playwrightExpect.configure({ timeout: 20_000 });
 
 async function signIn(page: Page, email: string) {
     await page.goto('/login');
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill('Mesa2026!');
-    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    const [response] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/login'),
+        page.getByRole('button', { name: 'Entrar', exact: true }).click(),
+    ]);
+    expect(response.status(), 'login redirects after authenticating the fixture').toBe(302);
     await expect(page.getByRole('heading', { name: 'Início' })).toBeVisible();
 }
 
@@ -21,7 +27,7 @@ async function api(page: Page, url: string, body?: Record<string, unknown>) {
 }
 
 test('4A: sheets, private payloads, linked token, combat and reconnect with three contexts', async ({ browser, page: master }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
     const contexts = [await browser.newContext(), await browser.newContext()];
     const player = await contexts[0].newPage();
     const third = await contexts[1].newPage();

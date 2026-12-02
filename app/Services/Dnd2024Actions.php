@@ -12,11 +12,11 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class Dnd2024Actions
 {
-    public const HEALTH = ['damage', 'heal', 'temporary-hp', 'apply-roll-damage', 'undo-health'];
+    public const HEALTH = ['damage', 'heal', 'temporary-hp', 'apply-roll-damage', 'apply-spell-effect', 'undo-health'];
 
     public const RECOVERY = ['short-rest', 'long-rest', 'spend-resource', 'cast-spell'];
 
-    public function __construct(private RoomSyncService $sync, private DiceExpression $dice) {}
+    public function __construct(private RoomSyncService $sync, private DiceExpression $dice, private SpellEffects $spells) {}
 
     public function changeHealth(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key): array
     {
@@ -26,6 +26,8 @@ class Dnd2024Actions
         $parts = null;
         $reverted = null;
         $rollId = null;
+        $spell = null;
+        $concentrationChange = null;
         $type = $input['damage_type'] ?? null;
         $amount = (int) ($input['amount'] ?? 0);
 
@@ -37,6 +39,9 @@ class Dnd2024Actions
                 throw new ConflictHttpException('A última ação de PV não pode ser revertida nesta revisão.');
             }
             $after = $latest->payload['payload']['before'];
+            if (isset($latest->payload['payload']['concentration_change'])) {
+                $this->spells->undoDamage($room, $character, $latest->payload['payload']['concentration_change']);
+            }
             $reverted = $latest->id;
         } elseif ($action === 'apply-roll-damage') {
             Gate::forUser($actor)->authorize('manage', $room);
@@ -51,6 +56,11 @@ class Dnd2024Actions
             $type = $damage['damage_type'];
             $amount = (int) $damage['total'];
             $after = Dnd2024::health($sheet, $before['hp'], $character->hp_max, 'damage', $amount, $type);
+        } elseif ($action === 'apply-spell-effect') {
+            $spell = $this->spells->resolve($room, $actor, $character, $input['spell_cast_id']);
+            $amount = $spell['amount'];
+            $type = $spell['damage_type'];
+            $after = Dnd2024::health($sheet, $before['hp'], $character->hp_max, $spell['action'], $amount, $type);
         } elseif ($action === 'damage' && isset($input['damage_parts'])) {
             $parts = $input['damage_parts'];
             $after = Dnd2024::damage($sheet, $before['hp'], $parts);
@@ -60,12 +70,17 @@ class Dnd2024Actions
 
         $sheet['identity']['temp_hp'] = $after['temporary'];
         $character->update(['sheet_data' => $sheet, 'hp_current' => $after['hp'], 'revision' => $character->revision + 1]);
+        if (in_array($action, ['damage', 'apply-roll-damage'], true) || ($spell['action'] ?? null) === 'damage') {
+            $concentrationChange = $this->spells->afterDamage($room, $character, $after['adjusted']);
+        }
         $this->record($room, $actor, $character, 'characters.health.changed', $commandId, $key, [
             'action' => $action, 'amount' => $amount, 'damage_type' => $type, 'damage_parts' => $parts,
             'damage_roll_id' => $rollId, 'reverted_event_id' => $reverted, 'before' => $before, 'after' => $after,
+            ...($concentrationChange === null ? [] : ['concentration_change' => $concentrationChange]),
+            ...($spell === null ? [] : ['spell_cast_id' => $input['spell_cast_id'], 'spell' => $spell]),
         ]);
 
-        return ['characterId' => $character->id, 'revision' => $character->revision, 'summary' => $after];
+        return ['characterId' => $character->id, 'revision' => $character->revision, 'summary' => $after, ...($spell === null ? [] : ['spell' => $spell])];
     }
 
     public function recover(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key): array
@@ -81,6 +96,9 @@ class Dnd2024Actions
             'sheet_data' => $result['sheet_data'], 'resources' => $result['resources'],
             'hp_current' => $result['hp_current'], 'revision' => $character->revision + 1,
         ]);
+        if ($input['action'] === 'cast-spell') {
+            $this->spells->cast($room, $actor, $character, $result['sheet_data']['spells'][$input['spell_index']], $result['summary'], $commandId, $key);
+        }
         $this->record($room, $actor, $character, 'characters.resources.changed', $commandId, $key, [
             'action' => $input['action'], 'summary' => $result['summary'],
         ]);

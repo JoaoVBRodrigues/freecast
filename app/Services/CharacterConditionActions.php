@@ -46,7 +46,7 @@ class CharacterConditionActions
 
     public function __construct(private RoomSyncService $sync, private DiceExpression $dice) {}
 
-    public function execute(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key): array
+    public function execute(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key, ?string $spellCastId = null): array
     {
         $action = $input['action'];
         abort_unless($character->room_id === $room->id, 404);
@@ -59,7 +59,7 @@ class CharacterConditionActions
         }
 
         if (in_array($action, ['start-concentration', 'end-concentration', 'concentration-save', 'concentration-intervene'], true)) {
-            return $this->concentration($room, $actor, $character, $input, $commandId, $key);
+            return $this->concentration($room, $actor, $character, $input, $commandId, $key, $spellCastId);
         }
 
         return $this->condition($room, $actor, $character, $input, $commandId, $key);
@@ -166,7 +166,7 @@ class CharacterConditionActions
         return ['characterId' => $character->id, 'revision' => $character->revision, 'conditionId' => $condition->id];
     }
 
-    private function concentration(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key): array
+    private function concentration(Room $room, User $actor, RoomCharacter $character, array $input, string $commandId, string $key, ?string $spellCastId): array
     {
         $action = $input['action'];
         $concentration = RoomCharacterConcentration::query()->where('room_id', $room->id)
@@ -187,7 +187,14 @@ class CharacterConditionActions
         if ($action === 'concentration-intervene') {
             abort_unless($concentration, 404);
             $status = $input['intervention'] === 'maintain' ? 'active' : 'ended';
-            $concentration->update(['status' => $status, 'revision' => $concentration->revision + 1]);
+            $effects = $concentration->effects ?? [];
+            unset($effects['pending_dc']);
+            if ($status === 'active' && $concentration->status !== 'active') {
+                if (isset($effects['spell_cast_id'])) {
+                    $effects['spell_cast_closed'] = true;
+                }
+            }
+            $concentration->update(['status' => $status, 'effects' => $effects, 'revision' => $concentration->revision + 1]);
             $character->increment('revision');
             $this->recordConcentration($room, $actor, $character, 'characters.concentration.intervened', $commandId, $key, ['status' => $status]);
 
@@ -198,16 +205,20 @@ class CharacterConditionActions
             abort_unless($concentration?->status === 'active', 404);
             $sheet = $character->sheet_data ?: [];
             abort_unless(($sheet['template'] ?? null) === Dnd2024::TEMPLATE, 422, 'Escolha uma ficha D&D 2024.');
-            $dc = (int) ($input['concentration_dc'] ?? 10);
+            $effects = $concentration->effects ?? [];
+            $pendingDc = $effects['pending_dc'] ?? null;
+            $dc = (int) ($pendingDc ?? $input['concentration_dc'] ?? 10);
+            unset($effects['pending_dc']);
             abort_if($dc < 1 || $dc > 100, 422);
             $derived = Dnd2024::derive($sheet);
             $bonus = (int) ($derived['saves']['constitution'] ?? 0);
-            $manual = (int) ($input['manual_adjustment'] ?? 0);
+            $manual = $pendingDc === null ? (int) ($input['manual_adjustment'] ?? 0) : 0;
             $expression = '1d20'.sprintf('%+d', $bonus).($manual !== 0 ? sprintf('%+d', $manual) : '');
             $result = $this->dice->roll($expression);
             $maintained = $result['total'] >= $dc;
             $concentration->update([
                 'status' => $maintained ? 'active' : 'ended',
+                'effects' => $effects,
                 'revision' => $concentration->revision + 1,
             ]);
             $character->increment('revision');
@@ -235,7 +246,9 @@ class CharacterConditionActions
                 'status' => 'active',
                 'started_round' => $round,
                 'visibility' => $visibility,
-                'effects' => is_array($input['effects'] ?? null) ? $input['effects'] : [],
+                'effects' => $spellCastId === null
+                    ? array_diff_key($input['effects'] ?? [], ['spell_cast_id' => true, 'spell_cast_closed' => true, 'pending_dc' => true])
+                    : ['spell_cast_id' => $spellCastId],
                 'revision' => $concentration ? $concentration->revision + 1 : 1,
             ],
         );

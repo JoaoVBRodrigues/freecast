@@ -15,7 +15,14 @@ Cada fatia usa os critérios de aceitação da [matriz](FEATURE_MATRIX.md). A or
 | 7 | P1 · MAP-07/08/09/12/15, LIB-12 e §9 | Visão e portas, exportação, backups e medidas de escala. | Filtrar dados por observador, testar restauração e medir gargalos sob mesmas condições. |
 | 8 | P2 · SHEET-09/10, AUDIO, DICE-03 e §5 | Sistemas autorais, formatos, voz, plugins Lua isolados e cosméticos. | Schema versionado e integridade de importação, permissões e limites antes da publicação. |
 
-## Estado do Ciclo 4
+## Continuidade após o Ciclo 5
+
+1. Implementar paredes e portas antes de luz e visão. Aplicar a política de projeção no servidor e testar acesso direto, replay e WebSocket para observadores com visões distintas. MAP-07/08/09/15, etapas 43–46.
+2. Ampliar a automação com alvos, duração e término de efeitos sustentados e audiências revogáveis. SHEET-07/08, COM-03, CHAT-05/06 e LIB-11.
+3. Ampliar as macros estruturadas v1 com ações de ataque, recursos e efeitos. Reaproveitar os serviços existentes com revisão e recibo. §5, DICE-01, SHEET-07 e COM-03.
+4. Consolidar a cobertura de 50 etapas e preparar o piloto com convites, HTTPS/WSS e restauração verificada em ambiente próprio. LIB-12, ROOM-03/05/09 e §9.
+
+## Histórico do Ciclo 4
 
 - Condições nativas/personalizadas e concentração possuem persistência, revisão, audiência, replay e testes PHP focados.
 - Personagem ativo por matrícula, marcação de NPC e tipos de chat por ação/pensamento/persona possuem persistência e testes PHP focados.

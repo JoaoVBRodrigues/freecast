@@ -1,5 +1,15 @@
 # Opções de hospedagem
 
+## Ciclo 5 · Preparação do beta privado
+
+Esta revisão acrescenta as migrations `2026_12_02_000100_create_room_library_references`, `2026_12_02_000200_create_private_chat_groups` e `2026_12_02_000300_add_definition_to_room_macros`. A validação usa `freecast_test`. Para preparar uma instância de beta, use banco, chave, storage e credenciais próprios. Confirme o dump e a cópia de mídia por restauração, aplique as migrations na instância de beta sem seed e compile os assets com o endereço WSS dessa instância. Configure o worker da fila, os limites de upload, o scheduler, os URLs HTTPS e origens permitidas do Reverb.
+
+O script `scripts/Test-Cycle5Restore.ps1 -ServicesStopped` ensaia a cópia de PostgreSQL e mídia sintética após encerrar Apache, Reverb, worker e navegador isolados. Usa o contêiner local de PostgreSQL, restaura em uma base nova e confere conteúdo e sequências. Compara por SHA-256 os arquivos dos dois discos temporários. A saída contém contagens e resultados de integridade. Use o procedimento de backup do ambiente escolhido para uma campanha real. [Guia operacional](../../docs-implementacao/ENTREGA-4D.md#backup-restauração-e-atualização-sem-seed).
+
+Em 2/12/2026, o ensaio comparou 38 tabelas, 1.481 linhas, 30 sequências e 150 arquivos privados. As impressões digitais do banco e os SHA-256 dos arquivos coincidiram. A base `freecast_test` e o disco de origem foram conferidos após a cópia. O destino, o dump e os dois diretórios temporários foram removidos. A verificação de abertura da mesa restaurada pela interface fica para uma instância de teste própria.
+
+O piloto começa por convites individuais de curta duração. Verifique login, WebSocket, recuperação após desconexão e revogação de acesso em dispositivos independentes e HTTPS/WSS. Registre disponibilidade, configuração de rollback e recuperação antes de convidar uma campanha real. [Roteiro do piloto](../../docs-implementacao/PILOTO-INTERNET.md).
+
 | Cenário | Configuração | Limite operacional |
 |---|---|---|
 | Desenvolvimento local | PHP/Node no Windows, PostgreSQL 17 em Docker, Reverb, fila e scheduler. Use os comandos do [README](../../README.md). | Loopback, ambiente persistente local. Validação em `freecast_test` segue o roteiro da [entrega 4D](../../docs-implementacao/ENTREGA-4D.md#repetir-os-testes). |

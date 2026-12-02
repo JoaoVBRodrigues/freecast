@@ -21,7 +21,7 @@ class CharacterSheet
         'equipment' => [100, ['name' => 'name', 'weight' => 'number', 'properties' => 'text', 'range' => 'short', 'attack' => 'short', 'damage' => 'short', 'type' => 'short', 'ammunition' => 'number', 'quantity' => 'number']],
         'defenses' => [40, ['name' => 'name', 'weight' => 'number', 'type' => 'short', 'active' => 'bool', 'armor_class' => 'number', 'disadvantage' => 'bool', 'properties' => 'text']],
         'spell_slots' => [9, ['level' => 'level', 'total' => 'requiredNumber', 'spent' => 'requiredNumber']],
-        'spells' => [200, ['name' => 'name', 'level' => 'spellLevel', 'prepared' => 'bool', 'casting_time' => 'short', 'range' => 'short', 'components' => 'short', 'duration' => 'short', 'attack' => 'short', 'save' => 'short', 'damage' => 'short', 'description' => 'description']],
+        'spells' => [200, ['name' => 'name', 'level' => 'spellLevel', 'prepared' => 'bool', 'casting_time' => 'short', 'range' => 'short', 'components' => 'short', 'duration' => 'short', 'attack' => 'short', 'save' => 'short', 'damage' => 'short', 'description' => 'description', 'effect' => 'effect']],
     ];
 
     private static function identityKeys(): array
@@ -108,10 +108,19 @@ class CharacterSheet
                     'bool' => ['sometimes', 'boolean'],
                     'text' => $text(2000),
                     'description' => $text(8000),
+                    'effect' => $object(['version', 'type', 'dice', 'damage_type', 'concentration', 'save_ability']),
                     default => $text(200),
                 };
             }
         }
+
+        $prefix = 'sheet_data.spells.*.effect';
+        $rules["$prefix.version"] = ['required_with:'.$prefix, Rule::in([1])];
+        $rules["$prefix.type"] = ['required_with:'.$prefix, Rule::in(['damage', 'heal'])];
+        $rules["$prefix.dice"] = ['required_with:'.$prefix, 'string', 'regex:/\A(?:[1-9][0-9]?)d(?:4|6|8|10|12|20|100)(?:[+-][0-9]{1,3})?\z/i'];
+        $rules["$prefix.damage_type"] = ['sometimes', Rule::in(array_keys(Dnd2024::DAMAGE_TYPES))];
+        $rules["$prefix.concentration"] = ['sometimes', 'boolean'];
+        $rules["$prefix.save_ability"] = ['sometimes', Rule::in(self::ABILITIES)];
 
         return $rules;
     }
@@ -135,10 +144,21 @@ class CharacterSheet
             $result['saving_throws'][$ability] = array_replace($result['saving_throws'][$ability], $save);
         }
         foreach (self::LISTS as $list => [$max, $fields]) {
-            $result[$list] = array_map(function (array $entry) use ($fields) {
+            $result[$list] = array_map(function (array $entry) use ($fields, $input) {
                 $item = [];
                 foreach ($fields as $key => $kind) {
                     $value = $entry[$key] ?? null;
+                    if ($kind === 'effect') {
+                        if ($value !== null) {
+                            if ($input['template'] !== Dnd2024::TEMPLATE || ! isset($value['dice'], $value['type'], $value['version'])
+                                || ($value['type'] === 'damage' && ! isset($value['damage_type']))
+                                || ($value['type'] === 'heal' && (isset($value['damage_type']) || isset($value['save_ability'])))) {
+                                throw ValidationException::withMessages(['sheet_data.spells' => 'Configure um efeito de magia válido para D&D 2024.']);
+                            }
+                            $item[$key] = [...$value, 'version' => 1, 'concentration' => (bool) ($value['concentration'] ?? false)];
+                        }
+                        continue;
+                    }
                     $item[$key] = match ($kind) {
                         'bool' => (bool) $value,
                         'number', 'signed', 'level', 'spellLevel', 'requiredNumber' => (int) $value,

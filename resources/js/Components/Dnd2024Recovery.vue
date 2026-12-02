@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { DndSheet, Resource } from '@/characterSheet';
+import { abilities, damageTypes, type DndSheet, type Resource } from '@/characterSheet';
 
 const props = defineProps<{ sheet: DndSheet; resources: Resource[]; saved: boolean; busy: boolean }>();
 const emit = defineEmits<{ command: [data: Record<string, unknown>] }>();
@@ -11,6 +11,14 @@ const spellIndex = ref<number | null>(null);
 const slotLevel = ref<number | null>(null);
 const config = computed(() => props.sheet.rules_2024);
 const selectedSpell = computed(() => spellIndex.value === null ? undefined : props.sheet.spells[spellIndex.value]);
+const effectSummary = computed(() => {
+    const effect = selectedSpell.value?.effect;
+    if (!effect) return '';
+    const damageType = effect.damage_type && damageTypes[effect.damage_type]?.toLowerCase();
+    const type = effect.type === 'heal' ? 'Cura' : damageType ? `Dano de ${damageType}` : 'Dano';
+    const save = abilities.find(([key]) => key === effect.save_ability)?.[1];
+    return [`${type} · ${effect.dice}`, save && `Resistência de ${save}`, effect.concentration && 'Concentração'].filter(Boolean).join(' · ');
+});
 const slots = computed(() => props.sheet.spell_slots.filter(slot =>
     selectedSpell.value && selectedSpell.value.level > 0 && slot.level >= selectedSpell.value.level && slot.spent < slot.total));
 const currentResource = computed(() => resourceIndex.value === null ? 0 : props.resources[resourceIndex.value]?.current ?? 0);
@@ -71,6 +79,7 @@ function rest(action: 'short-rest' | 'long-rest') {
                     <select v-model="slotLevel" aria-label="Espaço para gastar" :disabled="busy"><option :value="null" disabled>Selecione</option><option v-for="slot in slots" :key="slot.level" :value="slot.level">Nível {{ slot.level }} · {{ slot.total - slot.spent }} disponível(is)</option></select>
                 </label>
                 <button type="button" :disabled="busy || !selectedSpell || (selectedSpell.level > 0 && slotLevel === null)" @click="emit('command', { action: 'cast-spell', spell_index: spellIndex, slot_level: slotLevel })">Conjurar magia salva</button>
+                <p v-if="effectSummary" class="spell-effect-summary">{{ effectSummary }}</p>
             </div>
         </template>
     </details>
@@ -78,4 +87,5 @@ function rest(action: 'short-rest' | 'long-rest') {
 
 <style scoped>
 .recovery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; margin-block: 10px; align-items: end; }
+.spell-effect-summary { grid-column: 1 / -1; margin: 0; }
 </style>

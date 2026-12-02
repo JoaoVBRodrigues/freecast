@@ -1,5 +1,9 @@
 # Paridade visual e funcional
 
+## Ciclo 5
+
+Os controles de conjuração aparecem na ficha D&D 2024 e no cartão de magia do chat. O rastreador oferece iniciativa coletiva e ajuste de empates. **Mapas e biblioteca** inclui vínculos a mapas e fichas. O chat oferece um painel para grupos privados. O painel **Macros** permite organizar passos sem código. A comparação funcional e os limites de cobertura constam no [relatório do Ciclo 5](../docs/audit/CYCLE_05_REPORT.md).
+
 ## Ciclo 4C
 
 O fluxo de arraste mantém o gesto nativo e confirma a alteração no servidor. A ficha usa o snapshot confirmado do comando e preserva o formulário em conflito. O compositor apresenta a persona ativa após a seleção. A evidência funcional é produzida com três contextos Chromium e está indexada no [relatório do Ciclo 4C](../docs/audit/CYCLE_04C_REPORT.md). A auditoria visual em outros navegadores e aparelhos segue pendente.

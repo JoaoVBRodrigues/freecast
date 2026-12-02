@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LibraryDocumentContent from '@/Components/LibraryDocumentContent.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
-import { libraryFolderPath, startLibraryDrag, type LibraryDocument, type LibraryDrop, type LibraryFolder, type LibraryProjection } from '@/types/library';
+import { libraryFolderPath, startLibraryDrag, type LibraryDocument, type LibraryDrop, type LibraryFolder, type LibraryProjection, type LibraryReference } from '@/types/library';
 import type { MapAsset } from '@/types/maps';
 import { echo, useEchoPresence } from '@laravel/echo-vue';
 import axios from 'axios';
@@ -20,8 +20,34 @@ const error = ref('');
 const status = ref('');
 const loading = ref(true);
 const busy = ref(false);
+type SourceKind = 'map' | 'character';
+interface ReferenceSources { maps: Array<{ id: number; title: string }>; characters: Array<{ id: number; name: string; is_npc: boolean }> }
+interface ReferenceDraft { id?: number; revision?: number; kind: SourceKind; target_id: number | null; label: string | null; folder_id: number | null; private_scope: boolean; sort_order: number }
+interface LibraryCharacterPreview {
+    id: number;
+    name: string;
+    portrait_url: string | null;
+    hp_current: number;
+    hp_max: number;
+    can_edit: boolean;
+    notes?: string;
+    attributes?: Array<{ name: string; value: string }>;
+    resources?: Array<{ name: string; current: number; max: number }>;
+    conditions?: Array<{ id: number; name: string }>;
+    sheet_data?: { template?: string; abilities?: Record<string, number>; spells?: Array<{ name: string; level: number }> };
+}
+const referenceLabels = { map: 'Mapa', character: 'Ficha', npc: 'NPC' };
+const abilityLabels: Record<string, string> = { strength: 'Força', dexterity: 'Destreza', constitution: 'Constituição', intelligence: 'Inteligência', wisdom: 'Sabedoria', charisma: 'Carisma' };
+const referenceType = ref<'all' | LibraryReference['kind']>('all');
+const referenceDraft = ref<ReferenceDraft>();
+const referenceSources = ref<ReferenceSources>();
+const loadingSources = ref(false);
+const referenceId = ref<number>();
+const referencePreview = ref<LibraryCharacterPreview>();
 let projectionRequest = 0;
 let documentRequest = 0;
+let referenceRequest = 0;
+let sourcesRequest = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 const folderMap = computed(() => new Map(records.value?.folders.map(folder => [folder.id, folder])));
@@ -29,6 +55,14 @@ const selected = computed(() => typeof props.folder === 'number' ? folderMap.val
 const documents = computed(() => (records.value?.documents ?? []).filter(document =>
     props.folder === 'all' || document.folder_id === props.folder,
 ));
+const references = computed(() => (records.value?.references ?? []).filter(reference =>
+    (props.folder === 'all' || reference.folder_id === props.folder)
+        && (referenceType.value === 'all' || reference.kind === referenceType.value),
+));
+const availableSources = computed(() => referenceDraft.value?.kind === 'map'
+    ? (referenceSources.value?.maps ?? []).map(map => ({ id: map.id, title: map.title }))
+    : (referenceSources.value?.characters ?? []).map(character => ({ id: character.id, title: character.name + (character.is_npc ? ' · NPC' : '') })),
+);
 
 async function refresh() {
     const generation = ++projectionRequest;
@@ -69,11 +103,18 @@ function closeDocument() {
 function invalidate() {
     // Revoked content is removed before making a fresh authorized request.
     if (currentId.value !== undefined && !records.value?.can_manage) void openDocument(currentId.value);
+    if (referenceId.value !== undefined) void openReference(referenceId.value);
     void refresh();
 }
 
-const subscription = useEchoPresence<{ type: string }>(`rooms.${props.roomId}`, '.room.state.changed', event => {
+const subscription = useEchoPresence<{ type: string; roomId: number }>(`rooms.${props.roomId}`, '.room.state.changed', event => {
+    if (event.roomId !== props.roomId) return;
     if (event.type === 'library.changed') invalidate();
+    else if (event.type === 'characters.changed' || event.type.startsWith('map.')) {
+        if (referenceId.value !== undefined) void openReference(referenceId.value);
+        // Character visibility can change when an assigned token enters fog.
+        void refresh();
+    }
 });
 subscription.channel().here(invalidate);
 const stopConnection = echo().connector.onConnectionChange(state => {
@@ -83,20 +124,25 @@ onMounted(() => {
     void refresh();
     const id = new URLSearchParams(window.location.search).get('documento');
     if (id && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id))) void openDocument(Number(id));
+    const reference = new URLSearchParams(window.location.search).get('referencia');
+    if (reference && /^[1-9]\d*$/.test(reference) && Number.isSafeInteger(Number(reference))) void openReference(Number(reference));
 });
-onBeforeUnmount(() => { stopConnection(); clearTimeout(timer); projectionRequest++; documentRequest++; });
+onBeforeUnmount(() => { stopConnection(); clearTimeout(timer); projectionRequest++; documentRequest++; referenceRequest++; sourcesRequest++; });
 watch(search, () => {
     clearTimeout(timer);
     timer = setTimeout(refresh, 180);
 });
+watch(() => props.folder, folder => {
+    if (typeof folder === 'number' && !folderMap.value.has(folder)) void refresh();
+});
 
-async function command(method: 'post' | 'patch' | 'put' | 'delete', url: string, data: object) {
+async function command<T = { document_id: number }>(method: 'post' | 'patch' | 'put' | 'delete', url: string, data: object) {
     if (busy.value) return;
     busy.value = true;
     error.value = '';
     status.value = '';
     try {
-        const response = await axios.request<{ document_id: number }>({
+        const response = await axios.request<T>({
             method, url, data: { ...data, idempotency_key: crypto.randomUUID() },
             headers: { Accept: 'application/json' },
         });
@@ -142,6 +188,84 @@ async function removeDocument() {
     if (await command('delete', `${base}/documentos/${id}`, { revision })) closeDocument();
 }
 
+async function openReference(id: number) {
+    const generation = ++referenceRequest;
+    referenceId.value = id;
+    referencePreview.value = undefined;
+    error.value = '';
+    try {
+        const { data } = await axios.get<{ character?: LibraryCharacterPreview }>(`${base}/referencias/${id}`);
+        if (generation !== referenceRequest) return;
+        if (!data.character) return closeReference();
+        referencePreview.value = data.character;
+    } catch {
+        if (generation !== referenceRequest) return;
+        closeReference();
+        error.value = 'A ficha está indisponível para sua conta.';
+    }
+}
+
+function closeReference() {
+    referenceRequest++;
+    referenceId.value = undefined;
+    referencePreview.value = undefined;
+}
+
+async function newReference() {
+    error.value = '';
+    status.value = '';
+    const generation = ++sourcesRequest;
+    referenceDraft.value = { kind: 'map', target_id: null, label: null, folder_id: selected.value?.id ?? null, private_scope: false, sort_order: 0 };
+    loadingSources.value = true;
+    referenceSources.value = undefined;
+    try {
+        const { data } = await axios.get<ReferenceSources>(`${base}/referencias/fontes`);
+        if (generation === sourcesRequest) referenceSources.value = data;
+    } catch {
+        if (generation === sourcesRequest) error.value = 'Não foi possível carregar mapas e fichas.';
+    } finally {
+        if (generation === sourcesRequest) loadingSources.value = false;
+    }
+}
+
+function editReference(entry: LibraryReference) {
+    error.value = '';
+    status.value = '';
+    referenceDraft.value = {
+        id: entry.id, revision: entry.revision, kind: entry.kind === 'map' ? 'map' : 'character', target_id: null,
+        label: entry.label, folder_id: entry.folder_id, private_scope: entry.private_scope, sort_order: entry.sort_order,
+    };
+}
+
+function closeReferenceDraft() {
+    sourcesRequest++;
+    loadingSources.value = false;
+    referenceSources.value = undefined;
+    referenceDraft.value = undefined;
+}
+
+async function saveReference() {
+    if (!referenceDraft.value) return;
+    const { id, revision, kind, target_id, ...fields } = referenceDraft.value;
+    const result = await command<{ reference_id: number }>(
+        id ? 'patch' : 'post', `${base}/referencias${id ? '/' + id : ''}`,
+        id ? { ...fields, revision } : { ...fields, kind, target_id },
+    );
+    if (result) {
+        closeReferenceDraft();
+        status.value = 'Vínculo salvo.';
+    }
+}
+
+async function removeReference() {
+    const entry = referenceDraft.value;
+    if (!entry?.id || !window.confirm('Remover este vínculo da biblioteca? O mapa ou a ficha original permanece.')) return;
+    if (await command('delete', `${base}/referencias/${entry.id}`, { revision: entry.revision })) {
+        closeReferenceDraft();
+        status.value = 'Vínculo removido.';
+    }
+}
+
 async function updateFolder(item: LibraryFolder) {
     if (busy.value) return;
     busy.value = true;
@@ -172,7 +296,8 @@ async function handleDrop({ item, folderId }: LibraryDrop) {
     // Inertia can render a newly created folder before this panel receives its library event.
     if (!projection?.can_manage
         || (folderId !== null && !projection.folders.some(folder => folder.id === folderId))
-        || (item.kind === 'folder' && !projection.folders.some(folder => folder.id === item.id))) {
+        || (item.kind === 'folder' && !projection.folders.some(folder => folder.id === item.id))
+        || (item.kind === 'reference' && !projection.references?.some(reference => reference.id === item.id))) {
         projection = await refresh();
     }
     if (!projection?.can_manage || busy.value) return;
@@ -189,6 +314,12 @@ async function handleDrop({ item, folderId }: LibraryDrop) {
         }
         if (folder.parent_id !== folderId && window.confirm(`Mover “${folder.name}” para “${target}”?`)) {
             await updateFolder({ ...folder, private_scope: folder.private_scope ?? folder.is_master_only, parent_id: folderId });
+        }
+    } else if (item.kind === 'reference') {
+        const reference = projection.references?.find(entry => entry.id === item.id);
+        if (reference && reference.folder_id !== folderId && window.confirm(`Mover “${reference.title}” para “${target}”?`)) {
+            const result = await command('patch', `${base}/referencias/${reference.id}`, { folder_id: folderId, revision: reference.revision });
+            if (result) status.value = 'Vínculo movido.';
         }
     } else {
         const document = projection.documents.find(entry => entry.id === item.id);
@@ -210,10 +341,10 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
             <button v-if="records?.can_manage" type="button" class="button-secondary button-small" @click="newDocument">Novo documento</button>
             <button v-if="records?.can_manage && selected" type="button" class="button-secondary button-small" @click="folderDraft = { ...selected, private_scope: selected.private_scope ?? selected.is_master_only }; error = ''">Configurar pasta</button>
         </header>
-        <label>Buscar documentos <input v-model="search" type="search" maxlength="120" /></label>
+        <label>Buscar na biblioteca <input v-model="search" type="search" maxlength="120" /></label>
         <p v-if="loading" role="status">Carregando documentos…</p>
         <p v-if="status" role="status">{{ status }}</p>
-        <p v-if="error && !draft && !folderDraft && !current" role="alert">{{ error }}</p>
+        <p v-if="error && !draft && !folderDraft && !current && !referenceDraft && referenceId === undefined" role="alert">{{ error }}</p>
         <ul v-if="documents.length">
             <li v-for="document in documents" :key="document.id">
                 <button type="button" class="document-list-action" :draggable="Boolean(records?.can_manage)" @dragstart="records?.can_manage && startLibraryDrag($event, { kind: 'document', id: document.id })" @click="openDocument(document.id)">{{ document.title }}</button>
@@ -222,6 +353,28 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
             </li>
         </ul>
         <p v-else-if="!loading && records">Nenhum documento nesta seleção.</p>
+        <section v-if="records?.can_manage || references.length" class="library-references" aria-label="Mapas e fichas vinculados">
+            <header>
+                <h3>Mapas e fichas vinculados</h3>
+                <button v-if="records?.can_manage" type="button" class="button-secondary button-small" @click="newReference">Organizar mapa ou ficha</button>
+            </header>
+            <label class="reference-filter">Tipo de vínculo
+                <select v-model="referenceType">
+                    <option value="all">Todos</option><option value="map">Mapas</option><option value="character">Fichas</option><option value="npc">NPCs</option>
+                </select>
+            </label>
+            <ul v-if="references.length">
+                <li v-for="entry in references" :key="entry.id">
+                    <a v-if="entry.kind === 'map'" :href="entry.open_url" class="document-list-action" :draggable="Boolean(records?.can_manage)" @dragstart="records?.can_manage && startLibraryDrag($event, { kind: 'reference', id: entry.id })">{{ entry.title }}</a>
+                    <button v-else type="button" class="document-list-action" :draggable="Boolean(records?.can_manage)" @dragstart="records?.can_manage && startLibraryDrag($event, { kind: 'reference', id: entry.id })" @click="openReference(entry.id)">{{ entry.title }}</button>
+                    <small>{{ referenceLabels[entry.kind] }}</small>
+                    <small v-if="entry.is_master_only">Somente mestre</small>
+                    <small v-else-if="entry.restricted_source">Acesso da ficha</small>
+                    <button v-if="records?.can_manage" type="button" class="button-secondary button-small" :aria-label="`Editar vínculo de ${entry.title}`" :disabled="busy" @click="editReference(entry)">Editar vínculo</button>
+                </li>
+            </ul>
+            <p v-else-if="!loading">Nenhum vínculo nesta seleção.</p>
+        </section>
         <WorkspaceDialog :open="Boolean(currentId !== undefined || draft)" :title="draft ? (currentId ? 'Editar documento' : 'Novo documento') : current?.title ?? 'Documento'" wide @close="closeDocument">
             <p v-if="error" role="alert">{{ error }}</p>
             <form v-if="draft" class="document-form" @submit.prevent="saveDocument">
@@ -259,6 +412,54 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
                 <button type="submit" class="button-primary" :disabled="busy">Salvar pasta</button>
             </form>
         </WorkspaceDialog>
+        <WorkspaceDialog :open="Boolean(referenceDraft)" :title="referenceDraft?.id ? 'Editar vínculo' : 'Organizar mapa ou ficha'" @close="closeReferenceDraft">
+            <form v-if="referenceDraft" class="document-form" @submit.prevent="saveReference">
+                <p v-if="error" role="alert">{{ error }}</p>
+                <template v-if="!referenceDraft.id">
+                    <label>Tipo de recurso<select v-model="referenceDraft.kind" @change="referenceDraft.target_id = null"><option value="map">Mapa</option><option value="character">Ficha ou NPC</option></select></label>
+                    <label>Recurso original<select v-model="referenceDraft.target_id" required :disabled="loadingSources"><option :value="null" disabled>Escolha</option><option v-for="source in availableSources" :key="source.id" :value="source.id">{{ source.title }}</option></select></label>
+                    <p v-if="loadingSources" role="status">Carregando recursos…</p>
+                    <p v-else-if="!availableSources.length && !error">Nenhum recurso disponível desse tipo.</p>
+                </template>
+                <label>Nome do vínculo (opcional)<input v-model="referenceDraft.label" maxlength="120" /></label>
+                <label>Pasta do vínculo<select v-model="referenceDraft.folder_id"><option :value="null">Raiz</option><option v-for="folder in records?.folders" :key="folder.id" :value="folder.id">{{ libraryFolderPath(folder, folderMap) }}</option></select></label>
+                <label>Ordem na pasta<input v-model.number="referenceDraft.sort_order" type="number" min="0" max="999999" required /></label>
+                <label><input v-model="referenceDraft.private_scope" type="checkbox" /> Somente mestre</label>
+                <p>O vínculo organiza o recurso e respeita as permissões do mapa ou ficha original.</p>
+                <div class="document-actions">
+                    <button type="submit" class="button-primary" :disabled="busy || (!referenceDraft.id && referenceDraft.target_id === null)">Salvar vínculo</button>
+                    <button v-if="referenceDraft.id" type="button" class="button-secondary" :disabled="busy" @click="removeReference">Remover vínculo</button>
+                </div>
+            </form>
+        </WorkspaceDialog>
+        <WorkspaceDialog :open="referenceId !== undefined" :title="referencePreview ? `Ficha de ${referencePreview.name}` : 'Ficha vinculada'" @close="closeReference">
+            <div v-if="referencePreview" class="linked-sheet">
+                <img v-if="referencePreview.portrait_url" :src="referencePreview.portrait_url" alt="" class="linked-portrait" />
+                <p><strong>Pontos de vida</strong> {{ referencePreview.hp_current }} / {{ referencePreview.hp_max }}</p>
+                <template v-if="referencePreview.sheet_data?.abilities || referencePreview.attributes?.length">
+                    <h3>Atributos</h3>
+                    <dl>
+                        <template v-for="(value, key) in referencePreview.sheet_data?.abilities ?? {}" :key="key"><dt>{{ abilityLabels[key] ?? key }}</dt><dd>{{ value }}</dd></template>
+                        <template v-for="(attribute, index) in referencePreview.attributes" :key="`atributo-${index}`"><dt>{{ attribute.name }}</dt><dd>{{ attribute.value }}</dd></template>
+                    </dl>
+                </template>
+                <template v-if="referencePreview.resources?.length">
+                    <h3>Recursos</h3>
+                    <dl><template v-for="(resource, index) in referencePreview.resources" :key="index"><dt>{{ resource.name }}</dt><dd>{{ resource.current }} / {{ resource.max }}</dd></template></dl>
+                </template>
+                <template v-if="referencePreview.sheet_data?.spells?.length">
+                    <h3>Magias</h3>
+                    <ul><li v-for="(spell, index) in referencePreview.sheet_data.spells" :key="index">{{ spell.name }} · {{ spell.level === 0 ? 'Truque' : `Círculo ${spell.level}` }}</li></ul>
+                </template>
+                <template v-if="referencePreview.conditions?.length">
+                    <h3>Condições</h3>
+                    <ul><li v-for="condition in referencePreview.conditions" :key="condition.id">{{ condition.name }}</li></ul>
+                </template>
+                <template v-if="referencePreview.notes"><h3>Anotações</h3><p class="linked-notes">{{ referencePreview.notes }}</p></template>
+                <a v-if="referencePreview.can_edit" class="document-list-action" :href="`/mesas/${roomId}`">Ir à mesa para editar a ficha</a>
+            </div>
+            <p v-else role="status">Carregando ficha…</p>
+        </WorkspaceDialog>
     </section>
 </template>
 
@@ -274,4 +475,10 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
 .document-form textarea { min-height: 12rem; resize: vertical; }
 .document-form input:not([type="checkbox"]), .document-form textarea, .document-form select, input[type="search"] { width: 100%; max-width: 100%; padding: 6px; background: #232123; border: 1px solid #676067; border-radius: 3px; color: #eee; }
 .campaign-documents input[type="search"] { width: min(100%, 360px); }
+.library-references { border-block-start: 1px solid #494449; padding-block-start: 12px; margin-block-start: 14px; }
+.reference-filter select { padding: 5px; background: #232123; border: 1px solid #676067; border-radius: 3px; color: #eee; }
+.linked-sheet dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+.linked-sheet dd { margin: 0; }
+.linked-portrait { width: 72px; height: 72px; object-fit: contain; }
+.linked-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

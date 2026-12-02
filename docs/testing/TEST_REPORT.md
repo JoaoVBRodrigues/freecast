@@ -1,5 +1,24 @@
 # Relatório de testes
 
+## Ciclo 5 · Efeitos, combate, biblioteca e grupos
+
+O baseline em `105bfdc` passou com 121 testes PHP e 1.337 asserções. Os testes focados de magias, iniciativa coletiva e referências da biblioteca passaram com 147 asserções em sete cenários. A primeira rodada Chromium aprovou os 36 passos de `cycle2.spec.ts`, os fluxos de `cycle3.spec.ts` e `cycle4.spec.ts` e a aplicação de magia com concorrência em `cycle5.spec.ts`. `characters.spec.ts` parou durante a transição de login. O primeiro teste da biblioteca parou no seletor da ficha. Os traces ficaram em `test-results/parte4d-cycle5`. [Relatório do ciclo](../audit/CYCLE_05_REPORT.md).
+
+Em `test-results/parte4d-cycle5-etapas`, as etapas 18 e 22 passaram. O trace de `characters.spec.ts` registrou POST `200` do vínculo e um salto de mais de duas horas entre requisições da projeção, antes de interromper o teste. A repetição em `test-results/parte4d-cycle5-entrega` aprovou as quatro regressões, incluindo personagens, tokens vinculados e reconexão. Os scripts operacionais com mocks passaram e o build validou Vue e TypeScript. O Vite manteve o aviso de bundle principal acima de 500 kB.
+
+O cenário da etapa 39 parou no primeiro teste ao procurar o nome com espaços. O trace mostrou que a macro já estava visível com o nome normalizado pela regra legada. A repetição em `test-results/parte4d-cycle5-macro` aprovou edição, execução autorizada, audiência dos cartões e persistência após recarga. [Cartão tipado](../audit/cycle5-macro-ficha.png).
+
+A suíte PHP completa passou com **133 testes e 1.668 asserções** após encerrar o navegador e os servidores de teste. O ensaio de restauração sintético foi executado entre a validação Chromium e a suíte PHP. As migrations do Ciclo 5 foram usadas na base isolada e o build foi recompilado para a configuração normal. [Ensaio de restauração](../deployment/DEPLOYMENT_GUIDE.md#ciclo-5--preparação-do-beta-privado).
+
+Após preparar `freecast_test` com o executor isolado, compile para o runtime de validação em loopback e mantenha Apache, Reverb e o worker em terminais separados. Com o mesmo ambiente no terminal do Playwright, execute:
+
+```powershell
+$env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle5'
+npx.cmd playwright test tests/Browser/characters.spec.ts tests/Browser/cycle2.spec.ts tests/Browser/cycle3.spec.ts tests/Browser/cycle4.spec.ts tests/Browser/cycle5.spec.ts tests/Browser/cycle5-library.spec.ts tests/Browser/cycle5-groups.spec.ts tests/Browser/cycle5-macros.spec.ts --workers=1
+```
+
+Encerre os serviços de navegador antes do ensaio de restauração e da suíte PHP. [Procedimento](../deployment/DEPLOYMENT_GUIDE.md).
+
 ## Ciclo 4C — arraste, descanso, replay e personas
 
 O baseline em `3e73cdc` com alterações locais reproduziu 119 testes e 1.309 asserções. O build passou. Em Chromium, a primeira reprodução com dois workers terminou com dois timeouts na atualização da ficha. A análise usou os traces do Ciclo 4B que chegaram ao arraste e ao descanso. [Causas e prevenção](../audit/CYCLE_04_REGRESSION_ANALYSIS.md).

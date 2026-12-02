@@ -13,6 +13,16 @@ class DiceExpression
      */
     public function roll(string $expression): array
     {
+        return $this->evaluate($expression, true);
+    }
+
+    public function validate(string $expression): void
+    {
+        $this->evaluate($expression, false);
+    }
+
+    private function evaluate(string $expression, bool $randomize): array
+    {
         $expression = strtolower(preg_replace('/\s+/', '', $expression) ?? '');
         if ($expression === '' || strlen($expression) > 120) {
             $this->invalid();
@@ -57,7 +67,7 @@ class DiceExpression
 
                 $results = [];
                 for ($die = 0; $die < $count; $die++) {
-                    $results[] = random_int(1, $sides);
+                    $results[] = $randomize ? random_int(1, $sides) : 1;
                 }
 
                 $kept = $results;

@@ -46,4 +46,9 @@ class RoomAssetFolder extends Model
     {
         return $this->hasMany(RoomDocument::class, 'folder_id');
     }
+
+    public function libraryReferences(): HasMany
+    {
+        return $this->hasMany(RoomLibraryReference::class, 'folder_id');
+    }
 }

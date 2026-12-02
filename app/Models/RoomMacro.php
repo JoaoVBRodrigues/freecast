@@ -25,8 +25,16 @@ class RoomMacro extends Model
         'name',
         'name_key',
         'body',
+        'definition',
         'revision',
     ];
+
+    protected $casts = ['definition' => 'array'];
+
+    public function projection(): array
+    {
+        return $this->only(['id', 'scope', 'name', 'body', 'definition', 'revision']);
+    }
 
     public function room(): BelongsTo
     {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import CharacterPanel from '@/Components/CharacterPanel.vue';
+import MacroSteps, { type MacroDefinition, type MacroStep } from '@/Components/MacroSteps.vue';
+import PrivateChatGroups from '@/Components/PrivateChatGroups.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import { damageTypes } from '@/characterSheet';
 import AppLayout from '@/Layouts/AppLayout.vue';
@@ -38,7 +40,14 @@ interface RoomMessage {
     author_id?: number;
     author: string;
     recipient?: string | null;
-    message_type?: 'public' | 'narration' | 'private' | 'action' | 'thought' | 'roll';
+    message_type?: 'public' | 'narration' | 'private' | 'action' | 'thought' | 'roll' | 'spell';
+    spell_cast_id?: string;
+    spell_name?: string;
+    spell_level?: number;
+    slot_level?: number | null;
+    duration?: string;
+    save_dc?: number | null;
+    effect?: { type: 'damage' | 'heal'; dice: string; damage_type?: keyof typeof damageTypes; concentration: boolean };
     persona_character_id?: number | null;
     persona_name?: string | null;
     body: string;
@@ -63,6 +72,7 @@ interface Macro {
     scope: 'personal_room' | 'personal_global' | 'shared_room';
     name: string;
     body: string;
+    definition?: MacroDefinition | null;
     revision: number;
 }
 
@@ -99,6 +109,8 @@ const props = defineProps<{
 
 const panelState = reactive({ ...props.panels });
 const characterVersion = ref(0);
+const privateChatVersion = ref(0);
+const privateChatConnectionVersion = ref(0);
 const showPanelMenu = ref(false);
 const messageList = ref<RoomMessage[]>([...props.messages]);
 const macroList = ref<Macro[]>([...props.macros]);
@@ -123,8 +135,19 @@ const damageNotice = ref('');
 const onlineMembers = ref<number[]>([]);
 const macroName = ref('');
 const macroBody = ref('');
+const macroFormat = ref<'text' | 'structured'>('text');
+const macroSteps = ref<MacroStep[]>([{ type: 'message', text: '' }]);
 const macroScope = ref<'personal_room' | 'personal_global' | 'shared_room'>('personal_room');
 const macroError = ref('');
+const macroCreating = ref(false);
+const macroEdit = ref<{ macro: Macro; name: string; steps: MacroStep[] } | null>(null);
+const macroEditError = ref('');
+const macroEditing = ref(false);
+const macroRun = ref<Macro | null>(null);
+const macroTargets = ref<PersonaCharacter[]>([]);
+const macroTargetId = ref<number | null>(null);
+const macroRunError = ref('');
+const macroRunning = ref(false);
 const panels = [
     { key: 'library', label: 'Exibir Biblioteca da mesa' },
     { key: 'macros', label: 'Exibir Macros' },
@@ -171,6 +194,7 @@ watch(() => props.persona, snapshot => {
 
 function messageKey(item: RoomMessage): string {
     if (item.pending) return `pending:${item.command_id}`;
+    if (item.message_type === 'spell') return `spell:${item.spell_cast_id}`;
     return `${item.message_type === 'roll' ? 'roll' : 'message'}:${item.id}`;
 }
 
@@ -219,6 +243,7 @@ function wrapMessageSelection(marker: string): void {
 
 function applyEvent(event: RoomSyncEnvelope): void {
     const payload = event.payload;
+    if (event.type === 'private-chat.changed') privateChatVersion.value++;
     if (event.type === 'characters.changed' || event.type.startsWith('map.')) {
         characterVersion.value++;
         refreshPersonasWithoutPanel();
@@ -234,14 +259,16 @@ function applyEvent(event: RoomSyncEnvelope): void {
             command_id: event.commandId,
             body: '',
         });
+    } else if (event.type === 'spell.cast') {
+        upsertMessage({ ...(payload as unknown as RoomMessage), id: 0, body: '', message_type: 'spell' });
     } else if (event.type === 'room.active_map') {
         router.reload({ only: ['room'] });
     } else if (event.type === 'macro.updated') {
         const macro = payload as unknown as Macro;
-        if (macro.scope === 'shared_room' || macroList.value.some((item) => item.id === macro.id)) {
+        if (macro.scope === 'shared_room' || event.stream === 'user') {
             const index = macroList.value.findIndex((item) => item.id === macro.id);
             if (index < 0) macroList.value.push(macro);
-            else macroList.value.splice(index, 1, macro);
+            else if (macro.revision >= macroList.value[index].revision) macroList.value.splice(index, 1, macro);
         }
     } else if (event.type === 'macro.deleted') {
         macroList.value = macroList.value.filter((macro) => macro.id !== payload.id);
@@ -275,7 +302,12 @@ if (props.can_manage) {
 }
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
-    if (status === 'connected') { characterVersion.value++; refreshPersonasWithoutPanel(); void recoverEvents(); }
+    if (status === 'connected') {
+        characterVersion.value++;
+        privateChatConnectionVersion.value++;
+        refreshPersonasWithoutPanel();
+        void recoverEvents();
+    }
     else onlineMembers.value = [];
 });
 onUnmounted(() => {
@@ -394,12 +426,18 @@ async function applyDamage() {
     damageBusy.value = true;
     damageError.value = '';
     try {
+        const effect = roll.spell_cast_id
+            ? { action: 'apply-spell-effect', spell_cast_id: roll.spell_cast_id }
+            : { action: 'apply-roll-damage', damage_roll_id: roll.id };
         const { data } = await axios.post(`/mesas/${props.room.id}/personagens/comandos`, {
-            action: 'apply-roll-damage', character_id: target.id, expected_revision: target.revision,
-            damage_roll_id: roll.id, idempotency_key: crypto.randomUUID(),
+            ...effect, character_id: target.id, expected_revision: target.revision, idempotency_key: crypto.randomUUID(),
         });
         characterVersion.value++;
         damageNotice.value = `${target.name}: ${data.summary.hp}/${target.hp_max} PV.`;
+        if (data.spell) {
+            damageNotice.value += ` ${data.spell.spell_name} · ${data.spell.roll.expression} = ${data.spell.roll.total}.`;
+            if (data.spell.save) damageNotice.value += ` Resistência ${data.spell.save.total}/${data.spell.save.dc}.`;
+        }
         damageRoll.value = null;
     } catch (error) {
         damageError.value = axios.isAxiosError(error) ? (error.response?.data.message ?? 'Não foi possível aplicar o dano.') : 'Não foi possível aplicar o dano.';
@@ -413,24 +451,51 @@ async function applyDamage() {
 
 async function createMacro(): Promise<void> {
     macroError.value = '';
+    macroCreating.value = true;
     try {
         await axios.post(`/mesas/${props.room.id}/macros`, {
             scope: macroScope.value,
             name: macroName.value,
-            body: macroBody.value,
+            ...(macroFormat.value === 'structured'
+                ? { definition: { version: 1, steps: macroSteps.value } }
+                : { body: macroBody.value }),
             idempotency_key: crypto.randomUUID(),
         }, { headers: { Accept: 'application/json' } });
         macroName.value = '';
         macroBody.value = '';
+        macroSteps.value = [{ type: 'message', text: '' }];
     } catch (error) {
-        macroError.value = 'Não foi possível salvar a macro. Confira nome, escopo e permissões.';
+        macroError.value = 'Não foi possível salvar a macro. Confira o nome, o escopo e as ações.';
         console.error('Falha ao criar macro.', error);
+    } finally {
+        macroCreating.value = false;
     }
 }
 
 async function runMacro(macro: Macro): Promise<void> {
+    messageError.value = '';
+    const definition = macro.definition;
+    if (definition?.steps.some(step => step.type === 'sheet-check')) {
+        macroRun.value = macro;
+        macroTargets.value = [];
+        macroTargetId.value = null;
+        macroRunError.value = '';
+        macroRunning.value = true;
+        try {
+            const { data } = await axios.get<{ characters: (PersonaCharacter & { sheet_rules?: unknown })[] }>(
+                `/mesas/${props.room.id}/personagens`, { headers: { Accept: 'application/json' } },
+            );
+            macroTargets.value = data.characters.filter(character => character.can_edit && character.sheet_rules && (props.can_manage || !character.is_npc));
+        } catch {
+            macroRunError.value = 'Não foi possível carregar as fichas autorizadas.';
+        } finally {
+            macroRunning.value = false;
+        }
+        return;
+    }
     try {
         await axios.post(`/mesas/${props.room.id}/macros/${macro.id}/executar`, {
+            ...(definition ? { expected_revision: macro.revision } : {}),
             idempotency_key: crypto.randomUUID(),
         }, { headers: { Accept: 'application/json' } });
     } catch (error) {
@@ -439,7 +504,34 @@ async function runMacro(macro: Macro): Promise<void> {
     }
 }
 
+async function runMacroWithCharacter(): Promise<void> {
+    const macro = macroRun.value;
+    if (!macro || macroTargetId.value === null) return;
+    macroRunError.value = '';
+    macroRunning.value = true;
+    try {
+        await axios.post(`/mesas/${props.room.id}/macros/${macro.id}/executar`, {
+            character_id: macroTargetId.value,
+            expected_revision: macro.revision,
+            idempotency_key: crypto.randomUUID(),
+        }, { headers: { Accept: 'application/json' } });
+        macroRun.value = null;
+    } catch (error) {
+        macroRunError.value = axios.isAxiosError(error) && error.response?.status === 409
+            ? 'A macro mudou. Feche e abra a execução novamente.'
+            : 'Não foi possível executar a macro com esta ficha.';
+    } finally {
+        macroRunning.value = false;
+    }
+}
+
 async function editMacro(macro: Macro): Promise<void> {
+    macroError.value = '';
+    if (macro.definition) {
+        macroEditError.value = '';
+        macroEdit.value = { macro, name: macro.name, steps: macro.definition.steps.map(step => ({ ...step })) };
+        return;
+    }
     const name = window.prompt('Nome da macro', macro.name);
     if (name === null) return;
     const body = window.prompt('Ações (uma mensagem ou /r por linha)', macro.body);
@@ -454,6 +546,28 @@ async function editMacro(macro: Macro): Promise<void> {
     } catch (error) {
         macroError.value = 'A macro mudou ou você não tem permissão para editá-la.';
         console.error('Falha ao editar macro.', error);
+    }
+}
+
+async function saveStructuredMacro(): Promise<void> {
+    const draft = macroEdit.value;
+    if (!draft) return;
+    macroEditError.value = '';
+    macroEditing.value = true;
+    try {
+        await axios.patch(`/mesas/${props.room.id}/macros/${draft.macro.id}`, {
+            name: draft.name,
+            definition: { version: 1, steps: draft.steps },
+            expected_revision: draft.macro.revision,
+            idempotency_key: crypto.randomUUID(),
+        }, { headers: { Accept: 'application/json' } });
+        macroEdit.value = null;
+    } catch (error) {
+        macroEditError.value = axios.isAxiosError(error) && error.response?.status === 409
+            ? 'A macro mudou. Feche e abra a edição novamente.'
+            : 'Não foi possível salvar a macro. Confira as ações e suas permissões.';
+    } finally {
+        macroEditing.value = false;
     }
 }
 
@@ -529,13 +643,20 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         </header>
                         <form class="macro-create-form" @submit.prevent="createMacro">
                             <input v-model="macroName" aria-label="Nome da nova macro" maxlength="40" placeholder="Nome" required />
-                            <textarea v-model="macroBody" aria-label="Ações da nova macro" maxlength="3000" rows="2" placeholder="Mensagem ou /r por linha" required></textarea>
+                            <label>Formato
+                                <select v-model="macroFormat" aria-label="Formato da nova macro">
+                                    <option value="text">Texto</option>
+                                    <option value="structured">Estruturada</option>
+                                </select>
+                            </label>
+                            <textarea v-if="macroFormat === 'text'" v-model="macroBody" aria-label="Ações da nova macro" maxlength="3000" rows="2" placeholder="Mensagem ou /r por linha" required></textarea>
+                            <MacroSteps v-else v-model="macroSteps" />
                             <select v-model="macroScope" aria-label="Escopo da nova macro">
                                 <option value="personal_room">Pessoal nesta mesa</option>
                                 <option value="personal_global">Pessoal global</option>
                                 <option v-if="can_manage" value="shared_room">Compartilhada da mesa</option>
                             </select>
-                            <button class="macro-manage" type="submit"><Settings :size="12" /> Criar macro</button>
+                            <button class="macro-manage" type="submit" :disabled="macroCreating"><Settings :size="12" /> Criar macro</button>
                         </form>
                         <p v-if="macroError" class="field-error" role="alert">{{ macroError }}</p>
                         <div v-for="macro in macroList" :key="macro.id" class="macro-row-wrap">
@@ -565,6 +686,9 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                 <section class="room-panel chat-panel" aria-label="Conversa da mesa">
                     <header class="room-panel-heading chat-heading">
                         <h2><MessageSquare :size="14" /> Conversa</h2>
+                        <PrivateChatGroups :room-id="room.id" :user-id="user_id" :can-manage="can_manage" :members="members"
+                            :assets="library_assets" :persona-id="personaCharacterId" :version="privateChatVersion"
+                            :connection-version="privateChatConnectionVersion" />
                     </header>
 
                     <div class="chat-history" aria-live="polite">
@@ -596,6 +720,11 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     </small>
                                     <small v-if="item.roll_kind === 'damage' && item.damage_type">Dano {{ damageTypes[item.damage_type] }}<template v-if="item.critical"> · Crítico</template></small>
                                     <button v-if="can_manage && item.roll_kind === 'damage'" type="button" :disabled="damageBusy" @click="openDamage(item)">Aplicar dano do cartão</button>
+                                </template>
+                                <template v-else-if="item.message_type === 'spell' && item.effect">
+                                    <p><strong>{{ item.character_name }} conjurou {{ item.spell_name }}</strong></p>
+                                    <small>{{ item.slot_level ? `Espaço de nível ${item.slot_level}` : (item.spell_level ? 'Sem consumo de espaço' : 'Truque') }} · {{ item.effect.type === 'heal' ? 'Cura' : item.effect.damage_type ? damageTypes[item.effect.damage_type] : 'Dano' }} {{ item.effect.dice }}<template v-if="item.save_dc"> · CD {{ item.save_dc }}</template><template v-if="item.effect.concentration"> · Concentração</template><template v-if="item.duration"> · {{ item.duration }}</template></small>
+                                    <button v-if="can_manage" type="button" :disabled="damageBusy" @click="openDamage(item)">Aplicar efeito da magia</button>
                                 </template>
                                 <p v-else v-html="formatMessageBody(item.body)"></p>
                                 <a v-for="asset in item.assets ?? []" :key="asset.id" class="chat-asset-link" :href="asset.url" target="_blank" rel="noreferrer">
@@ -698,16 +827,39 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                     <div class="participant-note"><LockKeyhole :size="11" /> Apenas participantes veem esta mesa.</div>
                 </aside>
             </div>
-            <WorkspaceDialog :open="!!damageRoll" title="Aplicar dano da rolagem" @close="!damageBusy && (damageRoll = null)">
+            <WorkspaceDialog :open="!!macroEdit" title="Editar macro estruturada" @close="!macroEditing && (macroEdit = null)">
+                <form v-if="macroEdit" class="macro-create-form" @submit.prevent="saveStructuredMacro">
+                    <label>Nome da macro<input v-model="macroEdit.name" maxlength="40" required /></label>
+                    <MacroSteps v-model="macroEdit.steps" />
+                    <p v-if="macroEditError" class="field-error" role="alert">{{ macroEditError }}</p>
+                    <button class="macro-manage" type="submit" :disabled="macroEditing">Salvar macro</button>
+                </form>
+            </WorkspaceDialog>
+            <WorkspaceDialog :open="!!macroRun" title="Executar macro estruturada" @close="!macroRunning && (macroRun = null)">
+                <form v-if="macroRun" class="macro-create-form" @submit.prevent="runMacroWithCharacter">
+                    <p>{{ macroRun.name }}</p>
+                    <label>Personagem da macro
+                        <select v-model="macroTargetId" aria-label="Personagem da macro" :disabled="macroRunning" required>
+                            <option :value="null" disabled>Selecione</option>
+                            <option v-for="target in macroTargets" :key="target.id" :value="target.id">{{ target.name }}</option>
+                        </select>
+                    </label>
+                    <p v-if="!macroRunning && !macroTargets.length && !macroRunError">Nenhuma ficha D&D 2024 autorizada.</p>
+                    <p v-if="macroRunError" class="field-error" role="alert">{{ macroRunError }}</p>
+                    <button class="macro-manage" type="submit" :disabled="macroRunning || macroTargetId === null">Executar macro</button>
+                </form>
+            </WorkspaceDialog>
+            <WorkspaceDialog :open="!!damageRoll" :title="damageRoll?.spell_cast_id ? 'Aplicar efeito de magia' : 'Aplicar dano da rolagem'" @close="!damageBusy && (damageRoll = null)">
                 <form v-if="damageRoll" class="damage-roll-form" @submit.prevent="applyDamage">
-                    <p>{{ damageRoll.weapon_name }} · {{ damageRoll.total }} de dano</p>
-                    <label>Alvo do dano <select v-model="damageTargetId" :disabled="damageBusy" required>
+                    <p v-if="damageRoll.spell_cast_id">{{ damageRoll.spell_name }} · {{ damageRoll.effect?.dice }}</p>
+                    <p v-else>{{ damageRoll.weapon_name }} · {{ damageRoll.total }} de dano</p>
+                    <label>{{ damageRoll.spell_cast_id ? 'Alvo da magia' : 'Alvo do dano' }} <select v-model="damageTargetId" :disabled="damageBusy" required>
                         <option :value="null" disabled>Selecione</option>
                         <option v-for="target in damageTargets" :key="target.id" :value="target.id">{{ target.name }} · {{ target.hp_current }}/{{ target.hp_max }} PV</option>
                     </select></label>
                     <p v-if="!damageBusy && !damageTargets.length && !damageError">Nenhuma ficha D&D 2024 disponível.</p>
                     <p v-if="damageError" class="field-error" role="alert">{{ damageError }}</p>
-                    <button type="submit" :disabled="damageBusy || damageTargetId === null">Aplicar dano</button>
+                    <button type="submit" :disabled="damageBusy || damageTargetId === null">{{ damageRoll.spell_cast_id ? 'Aplicar efeito' : 'Aplicar dano' }}</button>
                 </form>
             </WorkspaceDialog>
         </section>

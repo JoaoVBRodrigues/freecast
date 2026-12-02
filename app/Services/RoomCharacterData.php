@@ -87,13 +87,16 @@ class RoomCharacterData
                 'revision' => $condition->revision,
             ]);
         $concentration = $character->concentration;
+        $showConcentrationSource = $editable || ! isset($concentration?->effects['spell_cast_id']);
         $data['conditions'] = $conditions;
         $data['concentration'] = $concentration && $concentration->room_id === $room->id && ($manager || $concentration->visibility === 'public')
             ? [
-                'id' => $concentration->id, 'source_name' => $concentration->source_name,
-                'spell_name' => $concentration->spell_name, 'status' => $concentration->status,
+                'id' => $concentration->id, 'source_name' => $showConcentrationSource ? $concentration->source_name : 'Concentração',
+                'spell_name' => $showConcentrationSource ? $concentration->spell_name : null, 'status' => $concentration->status,
                 'started_round' => $concentration->started_round, 'visibility' => $concentration->visibility,
-                'effects' => $concentration->effects, 'revision' => $concentration->revision,
+                'effects' => array_diff_key($concentration->effects ?? [], ['spell_cast_id' => true, 'spell_cast_closed' => true, 'pending_dc' => true]),
+                'pending_dc' => $editable && $concentration->status === 'active' ? ($concentration->effects['pending_dc'] ?? null) : null,
+                'revision' => $concentration->revision,
             ]
             : null;
 
@@ -140,10 +143,11 @@ class RoomCharacterData
         $concentration = $character->concentration;
         $active = $concentration && $concentration->room_id === $room->id && $concentration->status === 'active'
             && ($manager || $concentration->visibility === 'public');
+        $showConcentrationSource = $manager || $character->assigned_user_id === $user->id || ! isset($concentration?->effects['spell_cast_id']);
 
         return ['character_id' => $character->id, 'character' => [
             'name' => $character->name, 'hp_current' => $character->hp_current, 'hp_max' => $character->hp_max,
-            'conditions' => $conditions, 'concentration' => $active ? $concentration->source_name : null,
+            'conditions' => $conditions, 'concentration' => $active ? ($showConcentrationSource ? $concentration->source_name : 'Concentração') : null,
         ], 'name' => $character->name];
     }
 }

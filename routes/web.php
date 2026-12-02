@@ -33,6 +33,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/mesas/{room}/eventos', [RoomRealtimeController::class, 'events'])->whereNumber('room')->name('rooms.events');
     Route::get('/mesas/{room}/historico', [RoomRealtimeController::class, 'history'])->whereNumber('room')->name('rooms.messages.history');
     Route::post('/mesas/{room}/mensagens', [RoomRealtimeController::class, 'storeMessage'])->whereNumber('room')->name('rooms.messages.store');
+    Route::prefix('/mesas/{room}/grupos-privados')->where(['room' => '[0-9]+'])->name('rooms.private-groups.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\PrivateChatGroupController::class, 'index'])->name('index');
+        Route::post('/', [\App\Http\Controllers\PrivateChatGroupController::class, 'store'])->middleware('throttle:20,1')->name('store');
+        Route::patch('/{group}', [\App\Http\Controllers\PrivateChatGroupController::class, 'update'])->whereNumber('group')->middleware('throttle:30,1')->name('update');
+        Route::delete('/{group}/participacao', [\App\Http\Controllers\PrivateChatGroupController::class, 'leave'])->whereNumber('group')->middleware('throttle:30,1')->name('leave');
+        Route::get('/{group}/mensagens', [\App\Http\Controllers\PrivateChatGroupController::class, 'history'])->whereNumber('group')->name('history');
+        Route::post('/{group}/mensagens', [\App\Http\Controllers\PrivateChatGroupController::class, 'send'])->whereNumber('group')->middleware('throttle:60,1')->name('send');
+        Route::get('/{group}/mensagens/{message}/anexos/{asset}', [\App\Http\Controllers\PrivateChatGroupController::class, 'asset'])->whereNumber(['group', 'message', 'asset'])->name('asset');
+    });
     Route::post('/mesas/{room}/macros', [RoomRealtimeController::class, 'storeMacro'])->whereNumber('room')->name('rooms.macros.store');
     Route::patch('/mesas/{room}/macros/{macro}', [RoomRealtimeController::class, 'updateMacro'])->whereNumber(['room', 'macro'])->name('rooms.macros.update');
     Route::delete('/mesas/{room}/macros/{macro}', [RoomRealtimeController::class, 'deleteMacro'])->whereNumber(['room', 'macro'])->name('rooms.macros.destroy');
@@ -55,6 +64,11 @@ Route::middleware('auth')->group(function () {
     Route::delete('/mesas/{room}/mapas/{map}/objetos/{object}', [MapController::class, 'destroyObject'])->whereNumber(['room', 'map', 'object'])->name('maps.objects.destroy');
     Route::post('/mesas/{room}/biblioteca/pastas', [MapLibraryController::class, 'storeFolder'])->whereNumber('room')->name('maps.folders.store');
     Route::get('/mesas/{room}/biblioteca/projecao', [\App\Http\Controllers\RoomLibraryController::class, 'index'])->whereNumber('room')->name('library.index');
+    Route::get('/mesas/{room}/biblioteca/referencias/fontes', [\App\Http\Controllers\RoomLibraryReferenceController::class, 'sources'])->whereNumber('room')->name('library.references.sources');
+    Route::get('/mesas/{room}/biblioteca/referencias/{reference}/abrir', [\App\Http\Controllers\RoomLibraryReferenceController::class, 'open'])->whereNumber(['room', 'reference'])->name('library.references.open');
+    Route::get('/mesas/{room}/biblioteca/referencias/{reference}', [\App\Http\Controllers\RoomLibraryReferenceController::class, 'show'])->whereNumber(['room', 'reference'])->name('library.references.show');
+    Route::post('/mesas/{room}/biblioteca/referencias', [\App\Http\Controllers\RoomLibraryReferenceController::class, 'command'])->whereNumber('room')->name('library.references.store');
+    Route::match(['PATCH', 'DELETE'], '/mesas/{room}/biblioteca/referencias/{reference}', [\App\Http\Controllers\RoomLibraryReferenceController::class, 'command'])->whereNumber(['room', 'reference'])->name('library.references.command');
     Route::get('/mesas/{room}/biblioteca/documentos/{document}', [\App\Http\Controllers\RoomLibraryController::class, 'show'])->whereNumber(['room', 'document'])->name('library.documents.show');
     Route::post('/mesas/{room}/biblioteca/documentos', [\App\Http\Controllers\RoomLibraryController::class, 'command'])->whereNumber('room')->name('library.documents.store');
     Route::match(['PATCH', 'DELETE'], '/mesas/{room}/biblioteca/documentos/{document}', [\App\Http\Controllers\RoomLibraryController::class, 'command'])->whereNumber(['room', 'document'])->name('library.documents.command');

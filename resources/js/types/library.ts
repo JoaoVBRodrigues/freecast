@@ -23,14 +23,31 @@ export interface LibraryDocument extends LibraryDocumentSummary {
     body: string;
 }
 
+export interface LibraryReference {
+    id: number;
+    kind: 'map' | 'character' | 'npc';
+    folder_id: number | null;
+    title: string;
+    label: string | null;
+    source_title: string;
+    private_scope: boolean;
+    is_master_only: boolean;
+    restricted_source: boolean;
+    sort_order: number;
+    revision: number;
+    author_name: string | null;
+    open_url: string;
+}
+
 export interface LibraryProjection {
     folders: LibraryFolder[];
     documents: LibraryDocumentSummary[];
+    references: LibraryReference[];
     can_manage: boolean;
     members?: Array<{ id: number; name: string }>;
 }
 
-export type LibraryDragItem = { kind: 'folder' | 'document'; id: number };
+export type LibraryDragItem = { kind: 'folder' | 'document' | 'reference'; id: number };
 export type LibraryDrop = { item: LibraryDragItem; folderId: number | null };
 const libraryDragType = 'application/x-freecast-library-entry';
 
@@ -55,7 +72,7 @@ export function readLibraryDrop(event: DragEvent, folderId: number | null): Libr
     event.stopPropagation();
     try {
         const item: LibraryDragItem = JSON.parse(source);
-        if ((item.kind === 'document' || item.kind === 'folder') && Number.isSafeInteger(item.id) && item.id > 0) {
+        if ((item.kind === 'document' || item.kind === 'folder' || item.kind === 'reference') && Number.isSafeInteger(item.id) && item.id > 0) {
             if (item.kind !== 'folder' || item.id !== folderId) return { item, folderId };
         }
     } catch {

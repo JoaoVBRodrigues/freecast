@@ -1,8 +1,13 @@
 # Estado do Freecast
 
-Referência de retomada em 1/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 4C começou em `3e73cdc` com alterações locais dos Ciclos 4 e 4B. [Relatório do Ciclo 4C](audit/CYCLE_04C_REPORT.md).
+Referência de retomada em 2/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 5 partiu de `105bfdc`. [Relatório do Ciclo 5](audit/CYCLE_05_REPORT.md).
 
 ## Mudanças desta rodada
+
+- **SHEET-07/08 e COM-03.** Magias salvas podem gerar cartões de dano ou cura e iniciar concentração. O mestre escolhe o alvo, e o servidor calcula o efeito e o eventual teste de resistência. Fichas anteriores continuam usando a conjuração e os espaços já salvos.
+- **COM-01.** O mestre pode rolar a iniciativa de fichas elegíveis, ajustar a ordem de empate e voltar um turno no rastreador. A navegação anterior não restaura PV nem condições expiradas.
+- **LIB-03/05/06 e CHAT-05.** A árvore aceita vínculos de mapa e ficha que respeitam a política do original. Grupos privados têm composição gerenciada pelo mestre e janelas de leitura por participação.
+- **§5.2.** O editor de macros estruturadas v1 oferece passos de mensagem, rolagem e teste de ficha D&D 2024. O executor usa revisão, personagem autorizado e recibo. As macros textuais continuam disponíveis.
 
 - **Ciclo 4C.** A biblioteca busca a revisão autorizada antes de confirmar o movimento quando a árvore chega primeiro. O painel de ficha preserva rascunhos durante mudanças remotas e aguarda o snapshot da revisão salva antes de liberar a próxima ação. As três regressões anteriores passaram, incluindo o arraste de Rascunhos para História e o descanso após a conjuração. [Análise](audit/CYCLE_04_REGRESSION_ANALYSIS.md).
 - **Sincronização e personas.** Lacunas do WebSocket acionam recuperação ordenada. O compositor atualiza a persona ativa com o snapshot autorizado e a reatribuição revoga a seleção anterior. Detalhes de condição permanecem na audiência dos mestres, e a mesa busca a projeção atual. O cenário dedicado validou condições, concentração, personas e reconexão em três contextos.
@@ -45,6 +50,6 @@ O comando de migration dispensa seed. A migração `2026_11_30_000100_add_campai
 
 ## Pendências
 
-A próxima fatia é **efeitos reutilizáveis de magia**, seguida de iniciativa coletiva e turnos. Grupos privados, biblioteca unificada, macros estruturadas, mapas avançados, piloto externo e restauração seguem pendentes. [Relatório do Ciclo 4C](audit/CYCLE_04C_REPORT.md).
+O próximo recorte de mapas é o editor de paredes e portas. Efeitos sustentados, audiências configuráveis no compositor, tipos adicionais de macro, iluminação, visão individual e piloto externo entram nas fatias seguintes. [Relatório do Ciclo 5](audit/CYCLE_05_REPORT.md).
 
 [Matriz de requisitos](FEATURE_MATRIX.md) · [Roadmap](ROADMAP.md) · [Arquitetura](architecture/ARCHITECTURE.md) · [Relatório final](audit/FINAL_AUDIT.md).

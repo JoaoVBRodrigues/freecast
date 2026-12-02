@@ -1,5 +1,41 @@
 # Desempenho do backend
 
+## Ciclo 5 · Leituras sintéticas
+
+Em `freecast_test`, PHP 8.2.12 e PostgreSQL 17.11, o benchmark passou com 38 asserções. Usou um aquecimento e três amostras por caminho. A biblioteca atual tem suporte a vínculos. Esta massa mede 1.000 imagens e nenhum vínculo.
+
+| Leitura | SQL | Bytes | p50 | p95 |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 | 18.609 | 37,26 ms | 42,50 ms |
+| 50 mensagens no meio do histórico | 4 | 18.607 | 27,92 ms | 36,49 ms |
+| Biblioteca com 1.000 imagens | 6 | 161.345 | 279,48 ms | 428,49 ms |
+| Cena com 100 tokens e 1.000 imagens | 11 | 192.821 | 986,47 ms | 1.847,70 ms |
+
+As contagens SQL repetiram as do Ciclo 4C. Uma segunda série no fim da rodada, com serviços de navegador e build encerrados, passou com 38 asserções e mostrou menor latência na biblioteca e na cena que a primeira série. A variação entre as duas amostras limita conclusões de desempenho. O benchmark mede o kernel local. Carga prolongada e latência externa seguem sem medição.
+
+| Leitura na repetição | SQL | Bytes | p50 | p95 |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 | 18.607 | 22,69 ms | 24,21 ms |
+| 50 mensagens no meio do histórico | 4 | 18.582 | 20,32 ms | 21,40 ms |
+| Biblioteca com 1.000 imagens | 6 | 162.427 | 112,73 ms | 119,07 ms |
+| Cena com 100 tokens e 1.000 imagens | 11 | 194.373 | 221,66 ms | 280,12 ms |
+
+O bundle principal ficou acima de 500 kB e gerou aviso do Vite.
+
+| Chunk minificado | Ciclo 4C | Ciclo 5 |
+|---|---:|---:|
+| Principal | 598,75 kB | 598,78 kB |
+| Mesa | 23,73 kB | 40,62 kB |
+| Biblioteca e mapas | — | 41,17 kB |
+| Mapa | 44,02 kB | 44,02 kB |
+| Ficha | 68,47 kB | 72,97 kB |
+
+O chunk da mesa inclui o compositor de grupos, os controles de macro e os cartões de magia. A auditoria de carregamento sob rede externa segue pendente.
+
+### Disputa de revisão
+
+O cenário `cycle5.spec.ts` fez dois POSTs concorrentes, com chaves distintas e a mesma revisão de uma ficha de 9 PV. Usou duas sessões autenticadas do mestre. Uma requisição retornou `200`, a outra `409`. O alvo recebeu uma cura e avançou uma revisão. Um observador recebeu a projeção atualizada. Esse caso mede consistência da mutação, sem medir throughput.
+
 O benchmark usa dados sintéticos para medir três caminhos de leitura do produto pelo kernel HTTP do Laravel. A preparação cria 10.000 mensagens de dois autores, 1.000 registros de imagens e uma cena de 4.096 × 4.096 unidades com 100 tokens. A consulta é executada como jogador da mesa, com metade dos tokens atribuída a essa conta. O PostgreSQL de teste e o storage dedicado são verificados antes da primeira escrita. A transação desfaz os registros ao encerrar.
 
 Para reproduzir com o banco isolado já migrado, encerre os serviços de navegador que usam `freecast_test` e execute na raiz:

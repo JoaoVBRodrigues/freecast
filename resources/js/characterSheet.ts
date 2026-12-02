@@ -3,7 +3,15 @@ import type { Dnd2024Weapon } from '@/dnd2024Weapons';
 export const abilities = [ ['strength','Força'], ['dexterity','Destreza'], ['constitution','Constituição'], ['intelligence','Inteligência'], ['wisdom','Sabedoria'], ['charisma','Carisma'] ] as const;
 export type Ability = typeof abilities[number][0];
 export interface Resource { name: string; current: number; max: number; color?: string | null; description?: string | null; roll?: string | null; rest?: string; reset?: string; reset_value?: number }
-export interface Spell { name: string; level: number; prepared: boolean; casting_time: string; range: string; components: string; duration: string; attack: string; save: string; damage: string; description: string }
+export interface SpellEffect {
+    version: 1;
+    type: 'damage' | 'heal';
+    dice: string;
+    damage_type?: keyof typeof damageTypes;
+    concentration?: boolean;
+    save_ability?: Ability;
+}
+export interface Spell { name: string; level: number; prepared: boolean; casting_time: string; range: string; components: string; duration: string; attack: string; save: string; damage: string; description: string; effect?: SpellEffect }
 export const emptySpell = (level = 0): Spell => ({ name:'',level,prepared:false,casting_time:'',range:'',components:'',duration:'',attack:'',save:'',damage:'',description:'' });
 export const emptyEquipment = () => ({ name:'', weight:0, properties:'', range:'', attack:'', damage:'', type:'', ammunition:0, quantity:0 });
 export const emptyDefense = () => ({ name:'', weight:0, type:'', active:false, armor_class:0, disadvantage:false, properties:'' });

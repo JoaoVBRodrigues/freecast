@@ -116,7 +116,7 @@ class MapLibraryController extends Controller
         DB::transaction(function () use ($room, $folder) {
             $this->lockLibrary($room);
             $current = $room->assetFolders()->findOrFail($folder->id);
-            if ($current->children()->exists() || $current->assets()->exists() || $current->documents()->exists()) {
+            if ($current->children()->exists() || $current->assets()->exists() || $current->documents()->exists() || $current->libraryReferences()->exists()) {
                 throw ValidationException::withMessages([
                     'folder' => 'Mova ou remova os itens desta pasta antes de excluí-la.',
                 ]);

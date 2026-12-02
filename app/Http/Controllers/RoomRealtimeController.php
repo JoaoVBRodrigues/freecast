@@ -17,6 +17,8 @@ use App\Models\User;
 use App\Services\DiceExpression;
 use App\Services\RoomCharacterData;
 use App\Services\RoomSyncService;
+use App\Support\Dnd2024;
+use App\Support\StructuredMacro;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -211,7 +213,10 @@ class RoomRealtimeController extends Controller
         if ($type === 'public' && ! str_starts_with($body, '/')) {
             $macro = $this->resolveMacro($room, $request->user(), $body);
             if ($macro) {
-                return $this->executeMacroRequest($request, $room, $macro, $data['idempotency_key'], $sync, $dice);
+                return $this->executeMacroRequest($request, $room, $macro, $sync, $dice, [
+                    'idempotency_key' => $data['idempotency_key'],
+                    'character_id' => $macro->definition !== null ? $personaId : null,
+                ]);
             }
         }
 
@@ -267,7 +272,7 @@ class RoomRealtimeController extends Controller
         $data = $request->validate([
             'scope' => ['required', Rule::in([RoomMacro::PERSONAL_ROOM, RoomMacro::PERSONAL_GLOBAL, RoomMacro::SHARED_ROOM])],
             'name' => ['required', 'string', 'max:40'],
-            'body' => ['required', 'string', 'max:3000'],
+            ...StructuredMacro::rules(),
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
         ]);
         $this->authorizeMacroScope($room, $request->user(), $data['scope']);
@@ -275,14 +280,16 @@ class RoomRealtimeController extends Controller
         $scopeKey = $data['scope'] === RoomMacro::SHARED_ROOM ? 'room:'.$room->id : 'user:'.$request->user()->id;
         $macroRoomId = $data['scope'] === RoomMacro::PERSONAL_GLOBAL ? null : $room->id;
         $macroUserId = $data['scope'] === RoomMacro::SHARED_ROOM ? null : $request->user()->id;
+        $contents = $this->macroContents($data);
 
         $response = $sync->execute(
             $room,
             $request->user(),
             'macro-create',
             $data['idempotency_key'],
-            ['scope' => $data['scope'], 'name' => $name, 'body' => $data['body']],
-            function (string $commandId) use ($room, $request, $sync, $data, $name, $scopeKey, $macroRoomId, $macroUserId) {
+            ['scope' => $data['scope'], 'name' => $name, ...$contents],
+            function (string $commandId) use ($room, $request, $sync, $data, $name, $scopeKey, $macroRoomId, $macroUserId, $contents) {
+                $this->authorizeMacroScope($room, $request->user(), $data['scope']);
                 $macro = RoomMacro::query()->create([
                     'room_id' => $macroRoomId,
                     'user_id' => $macroUserId,
@@ -290,16 +297,10 @@ class RoomRealtimeController extends Controller
                     'scope_key' => $scopeKey,
                     'name' => $name,
                     'name_key' => $this->macroNameKey($name),
-                    'body' => $data['body'],
+                    ...$contents,
                 ]);
                 $audience = $data['scope'] === RoomMacro::SHARED_ROOM ? 'room' : 'user:'.$request->user()->id;
-                $event = $sync->record($room, $audience, 'macro.updated', (string) $macro->id, $macro->revision, $commandId, $data['idempotency_key'], [
-                    'id' => $macro->id,
-                    'scope' => $macro->scope,
-                    'name' => $macro->name,
-                    'body' => $macro->body,
-                    'revision' => $macro->revision,
-                ]);
+                $event = $sync->record($room, $audience, 'macro.updated', (string) $macro->id, $macro->revision, $commandId, $data['idempotency_key'], $macro->projection());
 
                 return ['macroId' => $macro->id, 'revision' => $macro->revision, 'sequence' => $event->sequence];
             },
@@ -311,32 +312,33 @@ class RoomRealtimeController extends Controller
     public function updateMacro(Request $request, Room $room, RoomMacro $macro, RoomSyncService $sync): JsonResponse
     {
         Gate::authorize('view', $room);
-        abort_unless($macro->room_id === $room->id || ($macro->scope === RoomMacro::PERSONAL_GLOBAL && $macro->user_id === $request->user()->id), 404);
+        $this->authorizeMacroRead($room, $request->user(), $macro);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:40'],
-            'body' => ['required', 'string', 'max:3000'],
+            ...StructuredMacro::rules(),
             'expected_revision' => ['required', 'integer', 'min:1'],
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
         ]);
         $this->authorizeMacroScope($room, $request->user(), $macro->scope);
         $name = $this->cleanMacroName($data['name']);
+        $contents = $this->macroContents($data);
 
         return response()->json($sync->execute(
             $room,
             $request->user(),
             'macro-update',
             $data['idempotency_key'],
-            ['macro_id' => $macro->id, 'name' => $name, 'body' => $data['body'], 'expected_revision' => $data['expected_revision']],
-            function (string $commandId) use ($room, $request, $macro, $sync, $data, $name) {
+            ['macro_id' => $macro->id, 'name' => $name, ...$contents, 'expected_revision' => $data['expected_revision']],
+            function (string $commandId) use ($room, $request, $macro, $sync, $data, $name, $contents) {
                 $locked = RoomMacro::query()->whereKey($macro->id)->lockForUpdate()->firstOrFail();
+                $this->authorizeMacroRead($room, $request->user(), $locked);
+                $this->authorizeMacroScope($room, $request->user(), $locked->scope);
                 if ($locked->revision !== (int) $data['expected_revision']) {
                     throw new ConflictHttpException('A macro foi alterada. Atualize e tente novamente.');
                 }
-                $locked->update(['name' => $name, 'name_key' => $this->macroNameKey($name), 'body' => $data['body'], 'revision' => $locked->revision + 1]);
+                $locked->update(['name' => $name, 'name_key' => $this->macroNameKey($name), ...$contents, 'definition' => $contents['definition'] ?? null, 'revision' => $locked->revision + 1]);
                 $audience = $locked->scope === RoomMacro::SHARED_ROOM ? 'room' : 'user:'.$request->user()->id;
-                $event = $sync->record($room, $audience, 'macro.updated', (string) $locked->id, $locked->revision, $commandId, $data['idempotency_key'], [
-                    'id' => $locked->id, 'scope' => $locked->scope, 'name' => $locked->name, 'body' => $locked->body, 'revision' => $locked->revision,
-                ]);
+                $event = $sync->record($room, $audience, 'macro.updated', (string) $locked->id, $locked->revision, $commandId, $data['idempotency_key'], $locked->projection());
 
                 return ['macroId' => $locked->id, 'revision' => $locked->revision, 'sequence' => $event->sequence];
             },
@@ -346,25 +348,19 @@ class RoomRealtimeController extends Controller
     public function executeMacro(Request $request, Room $room, RoomMacro $macro, RoomSyncService $sync, DiceExpression $dice): JsonResponse
     {
         Gate::authorize('view', $room);
-        abort_unless($macro->room_id === $room->id || ($macro->scope === RoomMacro::PERSONAL_GLOBAL && $macro->user_id === $request->user()->id), 404);
-        abort_unless(
-            $macro->scope === RoomMacro::SHARED_ROOM
-                || $macro->user_id === $request->user()->id,
-            404,
-        );
-        $data = $request->validate(['idempotency_key' => ['required', 'string', 'min:16', 'max:128']]);
+        $data = $request->validate([
+            'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
+            'character_id' => ['nullable', 'integer', 'min:1'],
+            'expected_revision' => ['sometimes', 'integer', 'min:1'],
+        ]);
 
-        return $this->executeMacroRequest($request, $room, $macro, $data['idempotency_key'], $sync, $dice);
+        return $this->executeMacroRequest($request, $room, $macro, $sync, $dice, $data);
     }
 
     public function deleteMacro(Request $request, Room $room, RoomMacro $macro, RoomSyncService $sync): JsonResponse
     {
         Gate::authorize('view', $room);
-        abort_unless(
-            $macro->room_id === $room->id
-                || ($macro->scope === RoomMacro::PERSONAL_GLOBAL && $macro->user_id === $request->user()->id),
-            404,
-        );
+        $this->authorizeMacroRead($room, $request->user(), $macro);
         $this->authorizeMacroScope($room, $request->user(), $macro->scope);
         $data = $request->validate([
             'expected_revision' => ['required', 'integer', 'min:1'],
@@ -379,6 +375,8 @@ class RoomRealtimeController extends Controller
             ['macro_id' => $macro->id, 'expected_revision' => $data['expected_revision']],
             function (string $commandId) use ($room, $request, $macro, $sync, $data) {
                 $locked = RoomMacro::query()->whereKey($macro->id)->lockForUpdate()->firstOrFail();
+                $this->authorizeMacroRead($room, $request->user(), $locked);
+                $this->authorizeMacroScope($room, $request->user(), $locked->scope);
                 if ($locked->revision !== (int) $data['expected_revision']) {
                     throw new ConflictHttpException('A macro foi alterada. Atualize e tente novamente.');
                 }
@@ -475,54 +473,47 @@ class RoomRealtimeController extends Controller
         Request $request,
         Room $room,
         RoomMacro $macro,
-        string $idempotencyKey,
         RoomSyncService $sync,
         DiceExpression $dice,
+        array $data,
     ): JsonResponse {
         $this->authorizeMacroRead($room, $request->user(), $macro);
-        $lines = preg_split('/\R/u', $macro->body) ?: [];
-        $lines = array_values(array_filter(array_map('trim', $lines), fn (string $line) => $line !== ''));
-        if (count($lines) > 20) {
-            throw ValidationException::withMessages(['body' => 'Uma macro pode executar no máximo 20 ações.']);
-        }
-        foreach ($lines as $line) {
-            if (strlen($line) > 2000 || (str_starts_with($line, '/') && ! preg_match('/^\/r\s+.+$/i', $line))) {
-                throw ValidationException::withMessages(['body' => 'Macros aceitam apenas mensagens e comandos /r válidos.']);
-            }
-        }
+        $actor = $request->user();
+        $idempotencyKey = $data['idempotency_key'];
+        $characterId = isset($data['character_id']) ? (int) $data['character_id'] : null;
+        $expectedRevision = isset($data['expected_revision']) ? (int) $data['expected_revision'] : null;
+        $legacy = $macro->definition === null && $characterId === null && $expectedRevision === null;
+        $input = $legacy
+            ? ['macro_id' => $macro->id, 'revision' => $macro->revision, 'body' => $macro->body]
+            : ['macro_id' => $macro->id, 'expected_revision' => $expectedRevision, 'character_id' => $characterId];
 
         $response = $sync->execute(
             $room,
-            $request->user(),
+            $actor,
             'macro-execute',
             $idempotencyKey,
-            ['macro_id' => $macro->id, 'revision' => $macro->revision, 'body' => $macro->body],
-            function (string $commandId) use ($request, $room, $macro, $lines, $sync, $dice, $idempotencyKey) {
+            $input,
+            function (string $commandId) use ($actor, $room, $macro, $sync, $dice, $idempotencyKey, $characterId, $expectedRevision) {
+                $locked = RoomMacro::query()->whereKey($macro->id)->lockForUpdate()->firstOrFail();
+                $this->authorizeMacroRead($room, $actor, $locked);
+                if ($locked->revision !== ($expectedRevision ?? $macro->revision)) {
+                    throw new ConflictHttpException('A macro foi alterada. Atualize e tente novamente.');
+                }
+                $steps = $locked->definition['steps'] ?? $this->legacyMacroSteps($locked->body);
+                $character = in_array('sheet-check', array_column($steps, 'type'), true)
+                    ? $this->macroCharacter($room, $actor, $characterId)
+                    : null;
                 $created = [];
                 $rollIndex = 0;
-                foreach ($lines as $line) {
-                    if (preg_match('/^\/r\s+(.+)$/i', $line, $match)) {
-                        $roll = $dice->roll($match[1]);
-                        $record = DiceRoll::query()->create([
-                            'room_id' => $room->id,
-                            'user_id' => $request->user()->id,
-                            'command_id' => $commandId,
-                            'roll_index' => $rollIndex++,
-                            ...$roll,
-                        ]);
-                        $event = $sync->record($room, 'room', 'dice.rolled', (string) $record->id, 1, $commandId, $idempotencyKey, [
-                            'id' => $record->id,
-                            'author' => $request->user()->name,
-                            ...$roll,
-                            'created_at' => $record->created_at->toIso8601String(),
-                        ]);
-                        $created[] = ['type' => 'roll', 'id' => $record->id, 'sequence' => $event->sequence];
+                foreach ($steps as $step) {
+                    if ($step['type'] !== 'message') {
+                        $created[] = $this->executeMacroRoll($room, $actor, $character, $step, $sync, $dice, $commandId, $idempotencyKey, $rollIndex++);
                         continue;
                     }
 
                     $message = $room->messages()->create([
-                        'user_id' => $request->user()->id,
-                        'body' => $line,
+                        'user_id' => $actor->id,
+                        'body' => $step['text'],
                         'message_type' => 'public',
                     ])->load('user:id,name');
                     $event = $sync->record($room, 'room', 'message.created', (string) $message->id, 1, $commandId, $idempotencyKey, $this->messageData($message, $room, new Collection));
@@ -534,6 +525,81 @@ class RoomRealtimeController extends Controller
         );
 
         return response()->json($response);
+    }
+
+    private function macroContents(array $data): array
+    {
+        $contents = ['body' => $data['body'] ?? ''];
+        if (array_key_exists('definition', $data)) {
+            $contents['definition'] = $data['definition'] !== null
+                ? ['version' => 1, 'steps' => $data['definition']['steps']]
+                : null;
+        }
+
+        return $contents;
+    }
+
+    private function legacyMacroSteps(string $body): array
+    {
+        $lines = preg_split('/\R/u', $body) ?: [];
+        $lines = array_values(array_filter(array_map('trim', $lines), fn (string $line) => $line !== ''));
+        if (count($lines) > 20) {
+            throw ValidationException::withMessages(['body' => 'Uma macro pode executar no máximo 20 ações.']);
+        }
+
+        return array_map(function (string $line) {
+            if (strlen($line) > 2000 || (str_starts_with($line, '/') && ! preg_match('/^\/r\s+.+$/i', $line))) {
+                throw ValidationException::withMessages(['body' => 'Macros aceitam apenas mensagens e comandos /r válidos.']);
+            }
+
+            return preg_match('/^\/r\s+(.+)$/i', $line, $match)
+                ? ['type' => 'roll', 'expression' => $match[1]]
+                : ['type' => 'message', 'text' => $line];
+        }, $lines);
+    }
+
+    private function macroCharacter(Room $room, User $actor, ?int $characterId): RoomCharacter
+    {
+        $membership = $room->memberships()->where('user_id', $actor->id)->sharedLock()->firstOrFail();
+        $characterId ??= $membership->active_character_id;
+        if ($characterId === null) {
+            throw ValidationException::withMessages(['character_id' => 'Selecione um personagem para executar as rolagens de ficha.']);
+        }
+        $character = RoomCharacter::query()->where('room_id', $room->id)->sharedLock()->findOrFail($characterId);
+        abort_unless(app(RoomCharacterData::class)->canEdit($room, $actor, $character), 403);
+        abort_if($character->is_npc && ! Gate::forUser($actor)->allows('manage', $room), 403);
+
+        return $character;
+    }
+
+    private function executeMacroRoll(Room $room, User $actor, ?RoomCharacter $character, array $step, RoomSyncService $sync, DiceExpression $dice, string $commandId, string $key, int $rollIndex): array
+    {
+        $audiences = ['room'];
+        $metadata = [];
+        if ($step['type'] === 'sheet-check') {
+            [$label, $bonus] = Dnd2024::check($character->sheet_data ?? [], $step['kind'], $step['key']);
+            $expression = '1d20'.sprintf('%+d', $bonus);
+            $metadata = ['character_name' => $character->name, 'purpose' => $label, 'sheet_modifier' => $bonus, 'manual_adjustment' => 0];
+            $audiences = ['masters'];
+            if (! Gate::forUser($actor)->allows('manage', $room)) {
+                $audiences[] = 'user:'.$actor->id;
+            }
+        } else {
+            $expression = $step['expression'];
+        }
+        $roll = $dice->roll($expression);
+        $record = DiceRoll::query()->create([
+            'room_id' => $room->id, 'user_id' => $actor->id, 'command_id' => $commandId, 'roll_index' => $rollIndex, ...$roll,
+        ]);
+        $payload = [
+            'id' => $record->id, 'author' => $actor->name, ...$roll, ...$metadata,
+            'created_at' => $record->created_at->toIso8601String(),
+        ];
+        foreach ($audiences as $audience) {
+            $event = $sync->record($room, $audience, 'dice.rolled', (string) $record->id, 1, $commandId, $key, $payload);
+        }
+
+        return ['type' => $step['type'], 'id' => $record->id, 'sequence' => $event->sequence];
     }
 
     private function resolveMacro(Room $room, User $user, string $name): ?RoomMacro

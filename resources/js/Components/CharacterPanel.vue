@@ -230,6 +230,18 @@ function link(c: Character, unlink = false) {
 function combatCommand(action: string, extra: Record<string, unknown> = {}) {
     return send('combate/comandos', { action, expected_revision: combat.value.revision, ...extra });
 }
+const selectedInitiatives = ref<string[]>([]);
+const initiativeCandidates = computed(() => combat.value.participants.filter(p => characters.value.some(c => c.id === p.character_id && c.sheet_rules)));
+const initiativeCandidateIds = computed(() => new Set(initiativeCandidates.value.map(p => p.id)));
+watch(initiativeCandidateIds, eligible => {
+    selectedInitiatives.value = selectedInitiatives.value.filter(id => eligible.has(id));
+});
+const firstTurn = computed(() => combat.value.round <= 1 && combat.value.active_id === combat.value.participants[0]?.id);
+function rollCollectiveInitiative() {
+    const participantIds = selectedInitiatives.value.filter(id => initiativeCandidateIds.value.has(id));
+    if (selectedInitiatives.value.length && !participantIds.length) return;
+    return combatCommand('roll-initiative-group', participantIds.length ? { participant_ids: participantIds } : {});
+}
 async function interpret(character: Character) {
     const result = await send('personagens/comandos', {
         action: 'set-active-persona', character_id: character.id, expected_revision: character.revision,
@@ -288,12 +300,31 @@ async function interpret(character: Character) {
         </WorkspaceDialog>
         <hr />
         <header><strong>Combate · Rodada {{ combat.round }}</strong><span>{{ combat.active ? 'Em andamento' : 'Encerrado' }}</span></header>
-        <ol class="combat-list"><li v-for="p in combat.participants" :key="p.id" :class="{ active: p.id === combat.active_id }"><strong v-if="p.id === combat.active_id">▶ </strong>{{ p.name }} · {{ p.initiative }}<template v-if="canManage"><input :value="p.initiative" type="number" :aria-label="`Iniciativa de ${p.name}`" @change="combatCommand('initiative', { participant_id: p.id, initiative: Number(($event.target as HTMLInputElement).value) })" /><button v-if="characters.some(c => c.id === p.character_id && c.sheet_rules)" :disabled="busy" @click="combatCommand('roll-initiative', { participant_id: p.id })">Rolar iniciativa de {{ p.name }}</button><button :disabled="busy" @click="combatCommand('remove', { participant_id: p.id })">Remover</button></template></li></ol>
+        <ol class="combat-list">
+            <li v-for="(p, index) in combat.participants" :key="p.id" :class="{ active: p.id === combat.active_id }">
+                <strong v-if="p.id === combat.active_id" aria-label="Turno ativo">▶ </strong>{{ p.name }} · {{ p.initiative }}
+                <template v-if="canManage">
+                    <input :value="p.initiative" :disabled="busy" type="number" :aria-label="`Iniciativa de ${p.name}`" @change="combatCommand('initiative', { participant_id: p.id, initiative: Number(($event.target as HTMLInputElement).value) })" />
+                    <template v-if="initiativeCandidateIds.has(p.id)">
+                        <input v-model="selectedInitiatives" :disabled="busy" :value="p.id" type="checkbox" :aria-label="`Selecionar ${p.name} para rolagem coletiva`" />
+                        <button :disabled="busy" @click="combatCommand('roll-initiative', { participant_id: p.id })">Rolar iniciativa de {{ p.name }}</button>
+                    </template>
+                    <button v-if="Number(combat.participants[index - 1]?.initiative) === Number(p.initiative)" :disabled="busy"
+                        :aria-label="`Antecipar ${p.name} no empate`" @click="combatCommand('tie-break', { participant_id: p.id, direction: 'earlier' })">Subir</button>
+                    <button v-if="Number(combat.participants[index + 1]?.initiative) === Number(p.initiative)" :disabled="busy"
+                        :aria-label="`Adiar ${p.name} no empate`" @click="combatCommand('tie-break', { participant_id: p.id, direction: 'later' })">Descer</button>
+                    <button :disabled="busy" @click="combatCommand('remove', { participant_id: p.id })">Remover</button>
+                </template>
+            </li>
+        </ol>
         <div v-if="canManage" class="combat-actions">
             <select v-model="combatCharacter" aria-label="Personagem no combate"><option :value="null">Escolha personagem</option><option v-for="c in characters" :key="c.id" :value="c.id">{{ c.name }}</option></select>
             <input v-model.number="initiative" aria-label="Iniciativa" type="number" min="-1000000" max="1000000" />
             <button :disabled="busy || !combatCharacter" @click="combatCommand('add', { character_id: combatCharacter, initiative, ...(token?.character_id === combatCharacter ? { token_id: token.id } : {}) })">Adicionar ao combate</button>
+            <button :disabled="busy || !initiativeCandidates.length" @click="rollCollectiveInitiative">Rolar iniciativa coletiva</button>
+            <small v-if="initiativeCandidates.length">Sem seleção, rola para todos os participantes com ficha D&D 2024.</small>
             <button :disabled="busy" @click="combatCommand(combat.active ? 'end' : 'start')">{{ combat.active ? 'Encerrar combate' : 'Iniciar combate' }}</button>
+            <button :disabled="busy || !combat.active || !combat.participants.length || firstTurn" @click="combatCommand('previous')">Turno anterior</button>
             <button :disabled="busy || !combat.active || !combat.participants.length" @click="combatCommand('next')">Próximo turno</button>
         </div>
     </section>
@@ -309,5 +340,5 @@ header, .character-pv { display: flex; align-items: center; gap: 5px; justify-co
 .character-form-actions { position: sticky; bottom: -16px; z-index: 2; display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 0; background: #303030; border-top: 1px solid #666; }
 label { display: block; margin: 4px 0; }
 input:not([type=checkbox]), textarea, select { display: block; width: 100%; min-width: 0; padding: 3px; font-size: 11px; background: #222; color: #ddd; border: 1px solid #555; }
-.character-pv > * { min-width: 0; flex: 1; } button { padding: 3px 5px; border: 1px solid #555; background: #3b3b3b; margin: 2px; } button:disabled { opacity: .5; } fieldset { border: 1px solid #444; padding: 4px; margin: 4px 0; } .active { color: #f5bc62; } .combat-list input { display: inline-block; width: 48px; } .combat-actions { display: flex; flex-wrap: wrap; gap: 3px; } .combat-actions select { flex: 1; } .combat-actions input { width: 58px; } [role=alert] { color: #ffb8a3; }
+.character-pv > * { min-width: 0; flex: 1; } button { padding: 3px 5px; border: 1px solid #555; background: #3b3b3b; margin: 2px; } button:disabled { opacity: .5; } fieldset { border: 1px solid #444; padding: 4px; margin: 4px 0; } .active { color: #f5bc62; } .combat-list input[type=number] { display: inline-block; width: 48px; } .combat-actions { display: flex; flex-wrap: wrap; gap: 3px; } .combat-actions select { flex: 1; } .combat-actions input { width: 58px; } [role=alert] { color: #ffb8a3; }
 </style>
