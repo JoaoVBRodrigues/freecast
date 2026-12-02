@@ -3,6 +3,7 @@ import MapToolsControls from '@/Components/MapToolsControls.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import MapToolsOverlay from '@/Components/MapToolsOverlay.vue';
 import { useMapTools, type Drawing, type ToolMap } from '@/composables/useMapTools';
+import { useRoomEventRecovery, type RoomSyncEnvelope } from '@/composables/useRoomEventRecovery';
 import CharacterPanel from '@/Components/CharacterPanel.vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import type { MapAsset, MapLayer, MapObject } from '@/types/maps';
@@ -27,14 +28,6 @@ interface MapData extends ToolMap {
     grid_enabled: boolean;
     background_asset_id: number | null;
     background_url: string | null;
-}
-
-interface RoomSyncEnvelope {
-    eventId: string;
-    stream: 'room' | 'masters' | 'user';
-    sequence: number;
-    type: string;
-    payload: Record<string, unknown>;
 }
 
 interface ObjectPreview {
@@ -96,8 +89,6 @@ function copyLayerState(layers: MapLayer[]): MapLayer[] {
 const liveLayers = ref<MapLayer[]>(copyLayerState(props.layers));
 const remotePreviews = reactive<Record<number, { x: number; y: number }>>({});
 const previewSentAt = new Map<number, number>();
-const eventCursors = reactive({ room: 0, masters: 0, user: 0 });
-const receivedEvents = new Set<string>();
 
 const localCameraKey = computed(() => `freecast:map-camera:${props.user_id}:${props.map.id}`);
 const inspectorOpen = ref(window.innerWidth < 1200);
@@ -202,10 +193,15 @@ watch(selectedObject, (object) => {
     }
 });
 
+const { receive: receiveRoomEvent, recover: recoverRoomEvents } = useRoomEventRecovery(props.room.id, applyRoomEvent, (error) => {
+    editorError.value = 'A conexão foi retomada, mas não foi possível recuperar todas as alterações.';
+    console.error('Falha ao recuperar eventos do mapa.', error);
+});
+
 const presenceEvents = useEchoPresence<RoomSyncEnvelope>(
     `rooms.${props.room.id}`,
     '.room.state.changed',
-    applyRoomEvent,
+    receiveRoomEvent,
 );
 presenceEvents.channel().here(() => void recoverRoomEvents());
 
@@ -216,28 +212,46 @@ useEchoPresence<ObjectPreview>(
 );
 
 if (props.can_manage) {
-    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', applyRoomEvent, [], 'private');
+    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveRoomEvent, [], 'private');
     useEcho<ObjectPreview>(`rooms.${props.room.id}.masters`, '.room.object.preview', applyObjectPreview, [], 'private');
 }
-useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', applyRoomEvent, [], 'private');
+useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', receiveRoomEvent, [], 'private');
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
     if (status === 'connected') { characterVersion.value++; void recoverRoomEvents(); }
 });
-onBeforeUnmount(stopObservingConnection);
+const pendingProjection = new Set<string>();
+let projectionVisit = false;
+let editorDisposed = false;
+onBeforeUnmount(() => {
+    editorDisposed = true;
+    stopObservingConnection();
+});
+
+function refreshProjection(...fields: string[]) {
+    fields.forEach(field => pendingProjection.add(field));
+    if (editorDisposed || projectionVisit || !pendingProjection.size) return;
+    projectionVisit = true;
+    const only = [...pendingProjection];
+    pendingProjection.clear();
+    router.reload({
+        only,
+        onFinish: () => {
+            projectionVisit = false;
+            refreshProjection();
+        },
+    });
+}
 
 function applyRoomEvent(event: RoomSyncEnvelope): void {
-    eventCursors[event.stream] = Math.max(eventCursors[event.stream], event.sequence);
-    if (receivedEvents.has(event.eventId)) return;
-    receivedEvents.add(event.eventId);
-    if (event.type === 'characters.changed') { characterVersion.value++; router.reload({ only: ['layers'] }); }
+    if (event.type === 'characters.changed') { characterVersion.value++; refreshProjection('layers'); }
     // Sheet visibility is global: a covered representation on another map also
     // removes its name/PV from tokens and open sheet/combat panels on this map.
     if (event.type.startsWith('map.') && Number(event.payload.map_id) !== props.map.id) {
         characterVersion.value++;
         selectedObjectId.value = null; selectedNode.value = null;
         Object.keys(remotePreviews).forEach(id => delete remotePreviews[Number(id)]);
-        router.reload({ only: ['layers'] });
+        refreshProjection('layers');
     }
     if (
         ['map.contents.changed', 'map.updated', 'map.layer.updated', 'map.object.created', 'map.object.updated', 'map.object.removed'].includes(event.type)
@@ -246,7 +260,7 @@ function applyRoomEvent(event: RoomSyncEnvelope): void {
         selectedNode.value = null; selectedDrawing.value = null;
         Object.keys(remotePreviews).forEach(id => delete remotePreviews[Number(id)]);
         characterVersion.value++;
-        router.reload({ only: ['map', 'layers', 'assets', 'drawings'] });
+        refreshProjection('map', 'layers', 'assets', 'drawings');
     }
 }
 
@@ -263,27 +277,6 @@ function applyObjectPreview(preview: ObjectPreview): void {
     window.setTimeout(() => {
         delete remotePreviews[preview.objectId];
     }, 1200);
-}
-
-async function recoverRoomEvents(): Promise<void> {
-    try {
-        let hasMore = true;
-        while (hasMore) {
-            const response = await axios.get(`/mesas/${props.room.id}/eventos`, {
-                params: { after: { ...eventCursors } },
-                headers: { Accept: 'application/json' },
-            });
-            const result = response.data as { events: RoomSyncEnvelope[]; cursor: typeof eventCursors; hasMore: boolean };
-            result.events.forEach(applyRoomEvent);
-            eventCursors.room = Math.max(eventCursors.room, result.cursor.room ?? 0);
-            eventCursors.masters = Math.max(eventCursors.masters, result.cursor.masters ?? 0);
-            eventCursors.user = Math.max(eventCursors.user, result.cursor.user ?? 0);
-            hasMore = result.hasMore;
-        }
-    } catch (error) {
-        editorError.value = 'A conexão foi retomada, mas não foi possível recuperar todas as alterações.';
-        console.error('Falha ao recuperar eventos do mapa.', error);
-    }
 }
 
 function loadImage(url: string | null, key: string): void {
@@ -628,6 +621,7 @@ function onWindowBlur(): void {
 }
 
 let resizeObserver: ResizeObserver | null = null;
+let layerRefreshTimer: number | null = null;
 onMounted(async () => {
     await nextTick();
     updateViewport();
@@ -637,10 +631,14 @@ onMounted(async () => {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
+    layerRefreshTimer = window.setInterval(() => {
+        if (document.visibilityState === 'visible' && !projectionVisit) refreshProjection('layers');
+    }, 12000);
 });
 
 onBeforeUnmount(() => {
     resizeObserver?.disconnect();
+    if (layerRefreshTimer !== null) window.clearInterval(layerRefreshTimer);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onWindowBlur);
@@ -903,7 +901,7 @@ watch(() => props.map.id, async () => {
                         </ul>
                     </section>
 
-                    <section class="map-inspector-section"><CharacterPanel :room-id="room.id" :can-manage="can_manage" :members="assignable_members" :assets="assets" :version="characterVersion" :token="selectedObject" @changed="router.reload({ only: ['layers'] })" /></section>
+                    <section class="map-inspector-section"><CharacterPanel :room-id="room.id" :can-manage="can_manage" :members="assignable_members" :assets="assets" :version="characterVersion" :token="selectedObject" @changed="refreshProjection('layers')" /></section>
                     <section v-if="selectedObject" class="map-inspector-section selected-object-panel">
                         <header><h2>Token selecionado</h2></header>
                         <label class="map-setting-field">

@@ -1,5 +1,9 @@
 # Paridade visual e funcional
 
+## Ciclo 4C
+
+O fluxo de arraste mantém o gesto nativo e confirma a alteração no servidor. A ficha usa o snapshot confirmado do comando e preserva o formulário em conflito. O compositor apresenta a persona ativa após a seleção. A evidência funcional é produzida com três contextos Chromium e está indexada no [relatório do Ciclo 4C](../docs/audit/CYCLE_04C_REPORT.md). A auditoria visual em outros navegadores e aparelhos segue pendente.
+
 > Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 ## Parte 4D — inspeção integrada e acabamento
@@ -66,6 +70,13 @@ Validação visual e funcional concluída: Playwright MCP capturou ambas as tela
 - Não se reproduz a moldura nativa do Windows; há uma faixa superior funcional dentro da página.
 - A Parte 1 não implementa editor/execução de macros, parser de rolagem, upload, fichas nem regras de turno. Os controles correspondentes são apresentação inicial.
 - O indicador de conectividade e as barras visuais de participantes não prometem telemetria nem valores de personagem.
+
+## Ciclo 4 — condições, concentração e personas
+
+- Os controles de condição/concentração e os tipos ação/pensamento foram implementados como interfaces próprias em Vue. Não há captura ou design original válido para comparar esses controles.
+- A implementação PHP foi validada com 119 testes e 1309 asserções. As suítes `characters.spec.ts` e `cycle3.spec.ts` falharam em 2 cenários de reapresentação da lista de personagens no browser; não há evidência visual de aprovação do Ciclo 4.
+- As capturas falhadas em `test-results/cycle4-browser` registram a tela sem personagens visíveis e devem ser tratadas como diagnóstico, não como paridade ou sucesso.
+- Ciclo 4B: `characters.spec.ts` passou em três contexts, mas `cycle2.spec.ts` e `cycle3.spec.ts` continuam falhando em pasta móvel e revisão de descanso. Capturas dessas falhas são diagnóstico, não aprovação visual.
 
 ## Parte 2 — biblioteca e editor de mapas
 

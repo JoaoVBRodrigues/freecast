@@ -11,6 +11,7 @@ use App\Models\RoomVisit;
 use App\Models\RoomMacro;
 use App\Models\RoomAsset;
 use App\Services\ReverbConnectionTerminator;
+use App\Services\RoomCharacterData;
 use App\Support\RoomCardData;
 use App\Support\RoomCatalog;
 use Illuminate\Http\RedirectResponse;
@@ -99,7 +100,7 @@ class RoomController extends Controller
         return to_route('rooms.show', $room);
     }
 
-    public function show(Request $request, Room $room): Response
+    public function show(Request $request, Room $room, RoomCharacterData $characterData): Response
     {
         Gate::authorize('view', $room);
 
@@ -193,6 +194,8 @@ class RoomController extends Controller
                     'recipient_id' => $message->message_type === 'private' ? $message->recipient_user_id : null,
                     'recipient' => $message->message_type === 'private' ? $message->recipient?->name : null,
                     'message_type' => $message->message_type,
+                    'persona_character_id' => $message->persona_character_id,
+                    'persona_name' => $message->persona_name,
                     'body' => $message->body,
                     'assets' => RoomAsset::query()
                         ->with('folder')
@@ -210,6 +213,7 @@ class RoomController extends Controller
                 ]),
             'macros' => $macros,
             'library_assets' => $libraryAssets,
+            'persona' => fn () => $characterData->personaSnapshot($room, $request->user()),
             'can_manage' => Gate::allows('manage', $room),
             'panels' => array_merge(self::DEFAULT_PANELS, $preference->panels ?? []),
         ]);

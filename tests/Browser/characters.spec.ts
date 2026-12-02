@@ -86,6 +86,7 @@ test('4A: sheets, private payloads, linked token, combat and reconnect with thre
         expect(summary).not.toHaveProperty('resources');
         expect((await api(third, `/mesas/${roomId}/personagens/comandos`, { action: 'update', character_id: heroId, expected_revision: snapshot.characters[0].revision, hp_current: 1, idempotency_key: crypto.randomUUID() })).status).toBe(403);
         await player.getByRole('button', { name: 'Aurora 4A', exact: true }).click();
+        await expect(player.getByRole('button', { name: 'Salvar personagem' })).toBeEnabled();
         await expect(player.getByLabel('Anotações privadas')).toHaveValue('SEGREDO-PRIVADO-4A');
         await player.getByLabel('PV atual').fill('11');
         await player.getByRole('button', { name: 'Salvar personagem' }).click();

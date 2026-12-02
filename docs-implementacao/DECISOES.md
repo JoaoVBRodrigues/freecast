@@ -1,5 +1,9 @@
 # Decisões de implementação
 
+## Ciclo 4C — projeções e revisão
+
+O drop busca a projeção de comandos quando ela ainda não contém a pasta renderizada. A decisão é validada novamente pelo PATCH existente. A ficha separa a revisão do rascunho da revisão confirmada no servidor. Sala e mapa recuperam lacunas sem avançar o cursor de outra audiência ou mesa. [Análise das regressões](../docs/audit/CYCLE_04_REGRESSION_ANALYSIS.md).
+
 > Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 ## Revisão integrada 4D — estado atual
@@ -167,5 +171,16 @@ O mapa começa com névoa manual totalmente coberta e fundo no disco privado aut
 Filesystem não participa do rollback SQL. Cada confirmação copia staging para um path novo, guarda os caminhos alocados pela chamada e compensa somente arquivos sem asset commitado. Inclusive em falha depois do commit, o fundo persistido é preservado; replay não relê staging. Limpeza pós-commit falha sem desfazer a importação e é repetida pelo comando agendado `maps:prune-import-previews`. Esse comando também remove prévias expiradas, sob lock da mesa, e valida o path gerado; nunca apaga biblioteca preexistente. Não é garantia contra falha física permanente do disco; corrigir o disco precede repetir limpeza.
 
 Sem GD disponível, servidor valida Base64/MIME/dimensões e container (CRC/chunks PNG ou RIFF/chunks WebP), sem afirmar decode completo do bitmap. Interface bloqueia confirmação até carregamento da imagem e mostra erro de exibição. Limite de área de 16 milhões de pixels é adicional ao teto 8000 por eixo, e é uma decisão própria. Somente o Apache isolado recebeu limites explícitos upload 29M/POST32M, sem mudar php.ini global.
+
+## Ciclo 4 — condições, concentração e personas
+
+- Foi criada uma migration aditiva separada para condições/concentração e outra para personagem ativo/NPC/persona de chat. As migrations foram aplicadas no PostgreSQL `freecast` somente após backup verificável em `C:\Users\João\FreecastBackups\copilot-cycle4-20261130-223751\freecast.dump`.
+- Condições nativas seguem os nomes D&D 2024 aplicáveis; condições personalizadas usam chave `custom-*` e nome livre limitado. Cada registro guarda origem, alvo por chave da ficha, intensidade, duração/rodada de expiração, visibilidade, efeitos estruturados, autor e revisão.
+- Concentração usa uma única linha ativa por ficha. Trocar concentração substitui a anterior. Teste usa Constituição de `Dnd2024::derive`, bônus manual limitado e `1d20` pelo motor autoritativo existente. Mestre pode manter/encerrar. O servidor não declara efeitos mágicos individuais além das primitivas persistidas.
+- Personagem ativo é persistido por matrícula em `room_memberships.active_character_id`. A seleção de jogador só aceita personagem atribuído ao usuário; NPC só pode ser interpretado pelo mestre.
+- Mensagens suportam `public`, `narration`, `private`, `action` e `thought`. Quando `persona_character_id` é informado, servidor valida sala, atribuição e papel antes de persistir o nome. Histórico retorna persona somente conforme a mensagem existente; a UI não usa identidade apenas para segurança.
+- PHP passou com 119 testes e 1309 asserções. O build passou. Playwright isolado encontrou duas falhas ao reapresentar personagens na UI; não foi declarado aprovação browser do Ciclo 4.
+- Ciclo 4B recuperou `characters.spec.ts`: a causa browser ficou na atualização local/reapresentação, não na projeção HTTP. Foram corrigidas respostas concorrentes, recarga periódica da lista/camadas e revisão da ficha aberta.
+- `cycle2.spec.ts` e `cycle3.spec.ts` não passaram integralmente nesta rodada: o primeiro não confirmou o PATCH de mover Rascunhos para História; o segundo não confirmou o descanso por revisão. São pendências críticas, não falhas ocultas ou aprovações.
 
 Migrations `2026_10_19_000000_add_map_tools` (4B) e `2026_10_19_000001_add_dd2vtt_imports` (4C) foram confirmadas **pendentes em freecast por SELECT somente leitura**. Aplicadas somente em freecast_test. `.env`, APP_KEY, contas, senhas, sessões, privacidade da mesa do incidente e arquivos/configurações de outros projetos não foram alterados. Sem novo seed em desenvolvimento, backup/restauração, túnel ou 4D; a confirmação manual de recuperação continua pendente.

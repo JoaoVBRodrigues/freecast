@@ -15,9 +15,7 @@ class RoomStateChanged implements ShouldBroadcastNow
     /**
      * @param  array<string, mixed>  $payload
      */
-    public function __construct(public string $audience, public array $payload)
-    {
-    }
+    public function __construct(public string $audience, public array $payload) {}
 
     public function broadcastOn(): array
     {
@@ -42,12 +40,23 @@ class RoomStateChanged implements ShouldBroadcastNow
      */
     public function broadcastWith(): array
     {
-        $payload = $this->payload;
+        return self::projectPayload($this->audience, $this->payload);
+    }
+
+    public static function projectPayload(string $audience, array $payload): array
+    {
         if (str_starts_with($payload['type'], 'map.object.')) {
             $payload['type'] = 'map.contents.changed';
-            $payload['entityId'] = null; $payload['entityRevision'] = null;
+            $payload['entityId'] = null;
+            $payload['entityRevision'] = null;
             $payload['payload'] = ['map_id' => $payload['payload']['map_id'] ?? null];
+        } elseif ($audience === 'room' && str_starts_with($payload['type'], 'characters.condition.')) {
+            $payload['type'] = 'characters.changed';
+            $payload['entityId'] = null;
+            $payload['entityRevision'] = null;
+            $payload['payload'] = [];
         }
+
         return $payload;
     }
 }

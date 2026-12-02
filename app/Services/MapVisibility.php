@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\{RoomMap, RoomMapObject, RoomMapDrawing, RoomCharacter};
+use Illuminate\Support\Collection;
 
 /** Conservative server projection. Fixed fog cells do not change with visual grid. */
 class MapVisibility
@@ -26,10 +27,10 @@ class MapVisibility
             && $this->point($map, ($position['x'] ?? $object->x) + $object->width / 2, ($position['y'] ?? $object->y) + $object->height / 2);
     }
 
-    public function character(RoomCharacter $character): bool
+    public function character(RoomCharacter $character, ?Collection $linkedTokens = null): bool
     {
         // Any covered linked token hides the entire sheet, even from its assignee.
-        return ! RoomMapObject::query()->where('character_id', $character->id)->with('map')->get()
+        return ! ($linkedTokens ?? $character->linkedTokens()->get())
             ->contains(fn ($token) => ! $this->point($token->map, $token->x + $token->width / 2, $token->y + $token->height / 2));
     }
 

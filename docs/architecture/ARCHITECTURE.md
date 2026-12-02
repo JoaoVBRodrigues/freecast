@@ -59,3 +59,9 @@ Armas e dados de vida ampliam `rules_2024` com listas opcionais e normalização
 Descansos, consumo de recurso e conjuração salvam ficha, PV e contadores na mesma transação que registra o recibo. O detalhe fica no fluxo dos mestres. O autor recebe o resumo na resposta e os demais recebem uma invalidação sem dados privados. Uma política governa a tabela de espaços inteira. O motor não acompanha passagem do tempo nem efeitos de magia.
 
 O chat começa com até 50 mensagens visíveis. A página anterior usa um cursor exclusivo e busca um registro adicional para detectar o fim. Na recuperação, o cliente ignora mensagens cobertas pela janela inicial e mantém a recuperação de cartões de dados. O histórico e os eventos HTTP projetam anexos em lote segundo a visibilidade atual. A política da biblioteca para transições de privacidade de imagens e o tratamento de sessões que já receberam um anexo ainda exigem revisão.
+
+## Reconciliação no Ciclo 4C
+
+Sala e mapa compartilham um consumidor de eventos. O cursor pertence à mesa e à audiência. Eventos contíguos são aplicados no recebimento, e lacunas disparam replay HTTP em uma única requisição em andamento. A API preserva a sequência para eventos do mesmo instante. O mapa agrupa os campos que exigem reload enquanto uma visita Inertia está em andamento.
+
+O painel de ficha conserva o snapshot, a revisão confirmada e o rascunho local. A substituição do rascunho é integral quando ele está intacto. A sessão precisa reconciliar a revisão confirmada antes da próxima mutação. No conflito, preserva a edição local e exige nova decisão do usuário. Condições e concentração são carregadas em lote e filtradas antes da resposta. A audiência pública recebe a invalidação genérica da ficha. O compositor recebe a própria persona ativa em uma projeção de IDs e nomes autorizados.

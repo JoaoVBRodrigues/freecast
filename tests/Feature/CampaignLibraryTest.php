@@ -61,7 +61,13 @@ class CampaignLibraryTest extends TestCase
         $this->patchJson(route('maps.folders.update', [$room, $root]), [
             'name' => 'Raiz', 'parent_id' => $private->id, 'revision' => 1,
         ])->assertRedirect();
-        $this->assertTrue($child->fresh()->is_master_only);
+        $movedChild = $child->fresh();
+        $this->assertSame($root->id, $movedChild->parent_id);
+        $this->assertTrue($movedChild->is_master_only);
+        $this->patchJson(route('maps.folders.update', [$room, $root]), [
+            'name' => 'Raiz', 'parent_id' => null, 'revision' => 1,
+        ])->assertConflict()->assertJsonPath('message', 'A pasta foi alterada. Atualize a biblioteca.');
+        $this->assertSame($private->id, $root->fresh()->parent_id);
         $this->actingAs($player)->getJson(route('library.index', $room))->assertJsonCount(0, 'folders');
 
         $room->assets()->create([

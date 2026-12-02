@@ -19,6 +19,22 @@ class RoomRealtimeTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_same_second_replay_keeps_sequence_order(): void
+    {
+        [$owner, $player, , $room] = $this->roomWithMembers();
+        $this->freezeTime(function () use ($room, $owner, $player) {
+            foreach (range(1, 5) as $number) {
+                $this->actingAs($owner)->postJson(route('rooms.messages.store', $room), [
+                    'body' => "Registro $number",
+                    'idempotency_key' => "same-second-order-$number",
+                ])->assertOk();
+            }
+
+            $response = $this->actingAs($player)->getJson(route('rooms.events', $room))->assertOk();
+            $this->assertSame(range(1, 5), array_column($response->json('events'), 'sequence'));
+        });
+    }
+
     public function test_dice_roll_is_persisted_and_idempotent(): void
     {
         [$owner, , , $room] = $this->roomWithMembers();

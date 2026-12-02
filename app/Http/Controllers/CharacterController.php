@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\{DiceRoll, Room, RoomAsset, RoomCharacter, RoomCombat, RoomMapObject, RoomMembership, User};
-use App\Services\{DiceExpression, Dnd2024Actions, RoomCharacterData, RoomSyncService};
+use App\Services\{CharacterConditionActions, DiceExpression, Dnd2024Actions, RoomCharacterData, RoomSyncService};
 use App\Support\CharacterSheet;
 use App\Support\Dnd2024;
 use App\Support\Dnd2024Weapons;
@@ -33,11 +33,11 @@ class CharacterController extends Controller
         return Storage::disk('local')->response($asset->path, null, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
-    public function command(Request $request, Room $room, RoomSyncService $sync, RoomCharacterData $projection, Dnd2024Actions $actions): JsonResponse
+    public function command(Request $request, Room $room, RoomSyncService $sync, RoomCharacterData $projection, Dnd2024Actions $actions, CharacterConditionActions $conditionActions): JsonResponse
     {
         Gate::authorize('view', $room);
         $input = $request->validate([
-            'action' => ['required', Rule::in(['create', 'update', 'delete', 'link', 'roll', ...Dnd2024Actions::HEALTH, ...Dnd2024Actions::RECOVERY])],
+            'action' => ['required', Rule::in(['create', 'update', 'delete', 'link', 'roll', 'set-active-persona', ...Dnd2024Actions::HEALTH, ...Dnd2024Actions::RECOVERY, ...CharacterConditionActions::CONDITION_ACTIONS])],
             'character_id' => ['required_unless:action,create', 'integer'],
             'expected_revision' => ['required_unless:action,create', 'integer', 'min:1'],
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
@@ -63,6 +63,7 @@ class CharacterController extends Controller
             'assigned_user_id' => ['sometimes', 'nullable', 'integer'],
             'portrait_asset_id' => ['sometimes', 'nullable', 'integer'],
             'is_public' => ['sometimes', 'boolean'],
+            'is_npc' => ['sometimes', 'boolean'],
             'token_id' => ['required_if:action,link', 'integer'],
             'token_revision' => ['required_if:action,link', 'integer', 'min:1'],
             'unlink' => ['sometimes', 'boolean'],
@@ -86,12 +87,26 @@ class CharacterController extends Controller
             'spell_index' => ['required_if:action,cast-spell', 'integer', 'between:0,199'],
             'slot_level' => ['sometimes', 'nullable', 'integer', 'between:1,9'],
             'override' => ['sometimes', 'boolean'],
+            'condition_id' => ['required_if:action,update-condition,remove-condition', 'integer', 'min:1'],
+            'condition_key' => ['required_if:action,apply-condition,update-condition', 'string', 'max:40'],
+            'custom_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'intensity' => ['sometimes', 'integer', 'between:1,10'],
+            'duration_rounds' => ['sometimes', 'nullable', 'integer', 'between:1,1000'],
+            'round' => ['sometimes', 'integer', 'between:1,1000000'],
+            'source' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'origin_character_id' => ['sometimes', 'nullable', 'integer'],
+            'visibility' => ['sometimes', Rule::in(['public', 'masters'])],
+            'effects' => ['sometimes', 'array', 'max:20'],
+            'source_name' => ['required_if:action,start-concentration', 'string', 'max:100'],
+            'spell_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'concentration_dc' => ['required_if:action,concentration-save', 'integer', 'between:1,100'],
+            'intervention' => ['required_if:action,concentration-intervene', Rule::in(['maintain', 'end'])],
             ...CharacterSheet::rules(),
         ]);
         $key = $input['idempotency_key'];
 
         return response()->json($sync->execute($room, $request->user(), 'character-command', $key, $input,
-            function (string $commandId) use ($request, $room, $sync, $projection, $actions, $input, $key) {
+            function (string $commandId) use ($request, $room, $sync, $projection, $actions, $conditionActions, $input, $key) {
                 $manager = Gate::allows('manage', $room);
                 $action = $input['action'];
                 if ($action === 'create') {
@@ -107,8 +122,19 @@ class CharacterController extends Controller
                 if (in_array($action, ['delete', 'link'])) {
                     Gate::authorize('manage', $room);
                 }
+                if ($action === 'set-active-persona') {
+                    $membership = RoomMembership::query()->where('room_id', $room->id)->where('user_id', $request->user()->id)->firstOrFail();
+                    abort_unless($manager || $character->assigned_user_id === $request->user()->id, 403);
+                    abort_if($character->is_npc && ! $manager, 403);
+                    $membership->update(['active_character_id' => $character->id]);
+                    $sync->record($room, 'room', 'characters.changed', null, null, $commandId, $key, []);
+                    return ['characterId' => $character->id, 'revision' => $character->revision];
+                }
                 if ($action === 'roll') {
                     return $this->sheetRoll($room, $request->user(), $character, $sync, $commandId, $key, $input);
+                }
+                if (in_array($action, CharacterConditionActions::CONDITION_ACTIONS, true)) {
+                    return $conditionActions->execute($room, $request->user(), $character, $input, $commandId, $key);
                 }
                 if (in_array($action, Dnd2024Actions::HEALTH, true)) {
                     return $actions->changeHealth($room, $request->user(), $character, $input, $commandId, $key);
@@ -116,14 +142,14 @@ class CharacterController extends Controller
                 if (in_array($action, Dnd2024Actions::RECOVERY, true)) {
                     return $actions->recover($room, $request->user(), $character, $input, $commandId, $key);
                 }
-                $fields = array_intersect_key($input, array_flip(['name', 'notes', 'attributes', 'resources', 'sheet_data', 'hp_current', 'hp_max', 'assigned_user_id', 'portrait_asset_id', 'is_public']));
+                $fields = array_intersect_key($input, array_flip(['name', 'notes', 'attributes', 'resources', 'sheet_data', 'hp_current', 'hp_max', 'assigned_user_id', 'portrait_asset_id', 'is_public', 'is_npc']));
                 if (array_key_exists('sheet_data', $fields)) {
                     $fields['sheet_data'] = CharacterSheet::normalize($fields['sheet_data']);
                     if ($fields['sheet_data'] === []) $fields['sheet_data'] = (object) [];
                 }
                 if (array_key_exists('notes', $fields)) $fields['notes'] ??= '';
                 if (! $manager) {
-                    abort_if(array_intersect(['assigned_user_id', 'portrait_asset_id', 'is_public'], array_keys($fields)), 403);
+                    abort_if(array_intersect(['assigned_user_id', 'portrait_asset_id', 'is_public', 'is_npc'], array_keys($fields)), 403);
                 }
                 if (isset($fields['assigned_user_id'])) {
                     abort_unless(RoomMembership::query()->where('room_id', $room->id)->where('user_id', $fields['assigned_user_id'])->where('role', 'player')->exists(), 422);
@@ -158,6 +184,13 @@ class CharacterController extends Controller
                     $character->fill($fields);
                     if ($action !== 'create') $character->revision++;
                     $character->save();
+                    if ($action === 'update' && $character->wasChanged(['assigned_user_id', 'is_npc'])) {
+                        $room->memberships()->where('role', RoomMembership::ROLE_PLAYER)
+                            ->where('active_character_id', $character->id)
+                            ->when(! $character->is_npc && $character->assigned_user_id !== null,
+                                fn ($query) => $query->where('user_id', '!=', $character->assigned_user_id))
+                            ->update(['active_character_id' => null]);
+                    }
                 }
                 $sync->record($room, 'room', 'characters.changed', null, null, $commandId, $key, []);
 
@@ -165,7 +198,7 @@ class CharacterController extends Controller
             }));
     }
 
-    public function combat(Request $request, Room $room, RoomSyncService $sync): JsonResponse
+    public function combat(Request $request, Room $room, RoomSyncService $sync, CharacterConditionActions $conditionActions): JsonResponse
     {
         Gate::authorize('manage', $room);
         $input = $request->validate([
@@ -179,7 +212,7 @@ class CharacterController extends Controller
         ]);
 
         return response()->json($sync->execute($room, $request->user(), 'combat-command', $input['idempotency_key'], $input,
-            function (string $commandId) use ($request, $room, $sync, $input) {
+            function (string $commandId) use ($request, $room, $sync, $conditionActions, $input) {
                 Gate::authorize('manage', $room);
                 $combat = RoomCombat::query()->firstOrCreate(['room_id' => $room->id]);
                 if ($combat->revision !== $input['expected_revision']) {
@@ -234,6 +267,7 @@ class CharacterController extends Controller
                         $next = $index === false ? 0 : ($index + 1) % count($participants);
                         if ($index !== false && $next === 0) $combat->round++;
                         $combat->active_id = $participants[$next]['id'];
+                        $conditionActions->expireForRound($room, $combat->round);
                         break;
                 }
                 usort($participants, fn ($a, $b) => [$b['initiative'], $a['order']] <=> [$a['initiative'], $b['order']]);

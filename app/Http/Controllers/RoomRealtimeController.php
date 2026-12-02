@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\RoomObjectPreview;
+use App\Events\RoomStateChanged;
 use App\Models\DiceRoll;
 use App\Models\Room;
 use App\Models\RoomAsset;
@@ -10,9 +11,11 @@ use App\Models\RoomMacro;
 use App\Models\RoomMap;
 use App\Models\RoomMapObject;
 use App\Models\RoomMessage;
+use App\Models\RoomCharacter;
 use App\Models\RoomMembership;
 use App\Models\User;
 use App\Services\DiceExpression;
+use App\Services\RoomCharacterData;
 use App\Services\RoomSyncService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -54,13 +57,7 @@ class RoomRealtimeController extends Controller
             $hasMore = $hasMore || $batch->count() > 200;
             $visible = $batch->take(200);
             foreach ($visible as $event) {
-                $envelope = $event->payload;
-                if (str_starts_with($envelope['type'], 'map.object.')) {
-                    $envelope['type'] = 'map.contents.changed';
-                    $envelope['entityId'] = null; $envelope['entityRevision'] = null;
-                    $envelope['payload'] = ['map_id' => $envelope['payload']['map_id'] ?? null];
-                }
-                $result[] = $envelope;
+                $result[] = RoomStateChanged::projectPayload($audience, $event->payload);
             }
             $next[$cursorKey] = $visible->last()?->sequence ?? $cursor;
         }
@@ -75,7 +72,7 @@ class RoomRealtimeController extends Controller
         }
         unset($event);
 
-        usort($result, fn (array $left, array $right) => [$left['occurredAt'], $left['eventId']] <=> [$right['occurredAt'], $right['eventId']]);
+        usort($result, fn (array $left, array $right) => [$left['occurredAt'], $left['sequence'], $left['eventId']] <=> [$right['occurredAt'], $right['sequence'], $right['eventId']]);
 
         return response()->json([
             'events' => $result,
@@ -118,12 +115,13 @@ class RoomRealtimeController extends Controller
         ]);
     }
 
-    public function storeMessage(Request $request, Room $room, RoomSyncService $sync, DiceExpression $dice): JsonResponse
+    public function storeMessage(Request $request, Room $room, RoomSyncService $sync, DiceExpression $dice, RoomCharacterData $characters): JsonResponse
     {
         Gate::authorize('view', $room);
         $data = $request->validate([
             'body' => ['required', 'string', 'max:2000'],
-            'message_type' => ['sometimes', Rule::in(['public', 'narration', 'private'])],
+            'message_type' => ['sometimes', Rule::in(['public', 'narration', 'private', 'action', 'thought'])],
+            'persona_character_id' => ['sometimes', 'nullable', 'integer'],
             'recipient_user_id' => ['required_if:message_type,private', 'nullable', 'integer', 'exists:users,id'],
             'asset_ids' => ['sometimes', 'array', 'max:4'],
             'asset_ids.*' => ['integer', 'distinct', 'exists:room_assets,id'],
@@ -138,6 +136,14 @@ class RoomRealtimeController extends Controller
         $type = $data['message_type'] ?? 'public';
         $recipientId = $data['recipient_user_id'] ?? null;
         $assets = $this->authorizedAssets($room, $data['asset_ids'] ?? [], $request->user());
+        $personaId = $data['persona_character_id'] ?? null;
+        $personaName = null;
+        if ($personaId !== null) {
+            $persona = RoomCharacter::query()->where('room_id', $room->id)->whereKey($personaId)->firstOrFail();
+            abort_unless($characters->canEdit($room, $request->user(), $persona), 403);
+            abort_if($persona->is_npc && ! Gate::allows('manage', $room), 403);
+            $personaName = $persona->name;
+        }
         if ($type === 'private') {
             abort_unless($recipientId && $recipientId !== $request->user()->id, 422);
             abort_unless($room->memberships()->where('user_id', $recipientId)->exists(), 422);
@@ -166,6 +172,8 @@ class RoomRealtimeController extends Controller
             'message_type' => $type,
             'recipient_user_id' => $recipientId,
             'asset_ids' => $assets->modelKeys(),
+            'persona_character_id' => $personaId,
+            'persona_name' => $personaName,
         ];
 
         if ($type === 'public' && str_starts_with($body, '/r')) {
@@ -213,13 +221,20 @@ class RoomRealtimeController extends Controller
             'message-create',
             $data['idempotency_key'],
             $input,
-            function (string $commandId) use ($room, $request, $body, $type, $recipientId, $assets, $sync, $data) {
+            function (string $commandId) use ($room, $request, $body, $type, $recipientId, $assets, $sync, $data, $personaId, $personaName, $characters) {
+                if ($personaId !== null) {
+                    $currentPersona = RoomCharacter::query()->where('room_id', $room->id)->findOrFail($personaId);
+                    abort_unless($characters->canEdit($room, $request->user(), $currentPersona), 403);
+                    abort_if($currentPersona->is_npc && ! Gate::allows('manage', $room), 403);
+                }
                 $message = $room->messages()->create([
                     'user_id' => $request->user()->id,
                     'body' => $body,
                     'message_type' => $type,
                     'recipient_user_id' => $recipientId,
                     'asset_ids' => $assets->modelKeys(),
+                    'persona_character_id' => $personaId,
+                    'persona_name' => $personaName,
                 ])->load(['user:id,name', 'recipient:id,name']);
                 $audiences = $type === 'private'
                     ? ['user:'.$request->user()->id, 'user:'.$recipientId]
@@ -608,6 +623,8 @@ class RoomRealtimeController extends Controller
             'recipient_id' => $message->message_type === 'private' ? $message->recipient_user_id : null,
             'recipient' => $message->message_type === 'private' ? $message->recipient?->name : null,
             'message_type' => $message->message_type,
+            'persona_character_id' => $message->persona_character_id,
+            'persona_name' => $message->persona_name,
             'body' => $message->body,
             'assets' => $this->assetData($message->asset_ids ?? [], $assets, $room),
             'created_at' => $message->created_at->toIso8601String(),

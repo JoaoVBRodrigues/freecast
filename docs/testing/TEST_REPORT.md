@@ -1,5 +1,45 @@
 # Relatório de testes
 
+## Ciclo 4C — arraste, descanso, replay e personas
+
+O baseline em `3e73cdc` com alterações locais reproduziu 119 testes e 1.309 asserções. O build passou. Em Chromium, a primeira reprodução com dois workers terminou com dois timeouts na atualização da ficha. A análise usou os traces do Ciclo 4B que chegaram ao arraste e ao descanso. [Causas e prevenção](../audit/CYCLE_04_REGRESSION_ANALYSIS.md).
+
+A regressão com um worker aprovou `characters.spec.ts`, `cycle2.spec.ts` e `cycle3.spec.ts` em 4,5 min. O Ciclo 2 validou o primeiro PATCH e a árvore após recarga. O Ciclo 3 validou revisão, gasto e recuperação de recursos e espaços. Uma repetição de `characters.spec.ts` aprovou a projeção atual de tokens vinculados, privacidade e reconexão.
+
+`cycle4.spec.ts` exercitou três sessões em 1366 × 850. A primeira rodada encontrou um seletor ambíguo entre a opção de condição e o cartão aplicado. O seletor passou a mirar o cartão. A rodada seguinte aprovou condições, concentração, autoria por NPC, ação/pensamento, reconexão e conflito real de rascunho. [Relatório e capturas](../audit/CYCLE_04C_REPORT.md).
+
+A repetição de 1,8 minuto em `test-results/parte4d-cycle4c-complete` incluiu revogação da persona por reatribuição, remoção do NPC com autoria histórica preservada e coleta de chamadas ociosas. As tentativas anteriores preservam traces de conflito ao abrir uma ficha e de seletores do teste. Os scripts `ScriptSafety.ps1` e `TestActionSafety.ps1` passaram. A consulta `migrate:status` mostrou as migrations do Ciclo 4 aplicadas no ambiente de desenvolvimento.
+
+A suíte PHP final passou com 121 testes e 1.337 asserções. Após uma primeira falha em `MapToolsTest`, a consulta direta de visibilidade voltou a ler o estado atual da névoa. O benchmark isolado passou com 38 asserções. [Resultados e metodologia](PERFORMANCE_REPORT.md).
+
+No build final, a rodada em `test-results/parte4d-cycle4c-final` aprovou `characters.spec.ts`, `cycle3.spec.ts` e `cycle4.spec.ts`. No Ciclo 2, o preenchimento automatizado do dano ocorreu antes de o formulário sair do bloqueio de abertura. Foi enviado o valor inicial 1. A verificação agora aguarda o botão habilitado e exige que o corpo HTTP contenha 5, além de conservar as asserções de 13 PV na ficha e no token. O trace preserva a falha intermediária.
+
+A execução separada em `test-results/parte4d-cycle4c-final-cycle2`, com os mesmos assets, aprovou as 36 etapas em 2,2 min. [Biblioteca após mover a pasta](../audit/cycle4c-biblioteca.png).
+
+Para repetir em um terminal configurado pelo executor isolado, use o Playwright com um worker.
+
+```powershell
+$env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle4c'
+npx.cmd playwright test tests/Browser/characters.spec.ts tests/Browser/cycle2.spec.ts tests/Browser/cycle3.spec.ts tests/Browser/cycle4.spec.ts --workers=1
+```
+
+## Ciclo 4 — sessão de continuidade
+
+30/11/2026 a 01/12/2026. Foram adicionadas migrations aditivas para condições/concentração e personagens ativos/NPC/personas de chat. Um backup PostgreSQL foi criado antes das migrations no banco `freecast`. A suíte PHP completa passou com **119 testes e 1309 asserções** no PostgreSQL `freecast_test`. Os novos testes cobrem aplicação, remoção e expiração de condições, visibilidade mestre, concentração, replay, personagem ativo e autoria de NPC por jogador autorizado.
+
+`npm.cmd run build` passou com type checking. A compilação manteve o aviso de chunk principal maior que 500 kB.
+
+No ambiente browser isolado, Apache respondeu em `127.0.0.1:8014` e Reverb em `127.0.0.1:8084`. A preparação criou dados sintéticos em `freecast_test`. Playwright executou `characters.spec.ts` e `cycle3.spec.ts`: **0 passaram e 2 falharam** ao não reapresentar personagens visíveis nas listas de personagens após criação/vinculação. PHP confirmou os dados e autorizações; a causa da projeção/browser permanece em investigação nesta sessão. Não há aprovação browser nova para condições, concentração ou personas até que esses cenários sejam corrigidos e repetidos.
+
+## Ciclo 4B — recuperação de personagens
+
+- `characters.spec.ts`: **1 teste aprovado** em três contexts. Criou, atribuiu, vinculou e atualizou personagens; verificou PV no mapa, privacidade, reatribuição, reconexão e revisão.
+- PHP completo: **119 testes e 1309 asserções aprovadas**.
+- `npm.cmd run build`: aprovado com type checking.
+- `cycle2.spec.ts`: falhou no movimento da pasta `Rascunhos` para `História`; nenhum PATCH de pasta apareceu no trace reproduzido.
+- `cycle3.spec.ts`: falhou no fluxo de descanso por revisão do personagem. A resposta chegou com a ficha em revisão conflitante; o cenário não foi reaprovado.
+- 8014/8084 não têm listeners ativos após a rodada. O PostgreSQL/migrations de desenvolvimento permanecem preservados.
+
 ## Ciclo 3
 
 30/11/2026. O baseline de `d3b4856` passou com 87 testes e 1.038 asserções. A suíte atual passou com **117 testes e 1.273 asserções** no PostgreSQL `freecast_test`. Uma tentativa de testes unitários ocorreu durante a partida do PostgreSQL e registrou falhas de conexão. A primeira suíte completa encontrou um erro de fixture no teste de anexos. A imagem sintética passou a incluir largura e altura. [Medição de desempenho](PERFORMANCE_REPORT.md).

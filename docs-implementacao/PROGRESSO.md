@@ -1,5 +1,9 @@
 # Progresso da implementação
 
+## Ciclo 4C — estabilização (1/12/2026)
+
+Arraste e descanso voltaram a passar nas suítes dos Ciclos 2 e 3. A regressão de personagens também passou. O ciclo ajustou a reconciliação das revisões e dos eventos e a projeção de personas, condições e concentração. [Relatório, testes e limites](../docs/audit/CYCLE_04C_REPORT.md).
+
 > Revisão por vídeo (20/10/2026): [resultados e limites](paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi testada apenas em `freecast_test` e permanece pendente no desenvolvimento; o código da ficha precisa dela para criar/salvar personagens nesse banco. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 ## Parte 4D — revisão integrada e entrega (19/10/2026)
@@ -168,6 +172,26 @@ Limites: runtime browser usou APP_ENV=testing, que pode dispensar CSRF no Larave
 - [x] PostgreSQL validado para as Partes 1 e 2; detalhes e resultados reais registrados em “Validação PostgreSQL” abaixo.
 
 Na Parte 1, o histórico de conversa e os controles laterais foram o recorte inicial; editor de fichas, execução de macros, rolagem estruturada e gerenciamento de combate continuam fora do escopo.
+
+## Ciclo 4 — Condições, concentração e personas
+
+- [x] Backup PostgreSQL criado antes das migrations: `C:\Users\João\FreecastBackups\copilot-cycle4-20261130-223751\freecast.dump`.
+- [x] Migrations aditivas `2026_11_30_000200_add_character_conditions_and_concentration` e `2026_11_30_000300_add_active_personas_and_chat_types` aplicadas em `freecast`.
+- [x] PHP completo passou com 119 testes e 1309 asserções no PostgreSQL `freecast_test`.
+- [x] Testes focados passaram para condições, concentração, replay, personagens ativos e NPC/persona no chat.
+- [x] `npm.cmd run build` passou com type checking. Permanece aviso não bloqueante de chunk acima de 500 kB.
+- [ ] Playwright isolado em 8014/8084 executou `characters.spec.ts` e `cycle3.spec.ts`; 2 testes falharam porque a UI não reapresentou personagens. Essa falha não é aprovada e fica como próxima investigação crítica.
+## Ciclo 4B — recuperação parcial
+
+- [x] `CharacterPanel` passou a descartar respostas antigas por geração e atualizar a revisão/PV da ficha aberta sem substituir campos não salvos.
+- [x] Editor de mapa recarrega camadas periodicamente como fallback de eventos perdidos.
+- [x] Sala reconcilia eventos periodicamente sem incluir dados privados.
+- [x] `characters.spec.ts` passou em três contexts isolados em 1,5 minuto.
+- [ ] `cycle2.spec.ts` falha no arraste `Rascunhos` → `História`; o trace não confirmou o PATCH da pasta.
+- [ ] `cycle3.spec.ts` falha no descanso por revisão/conflito da ficha.
+- [x] PHPUnit completo passou com 119 testes e 1309 asserções.
+- [x] Build passou com type checking.
+- [ ] Não foram concluídos efeitos de magia, turnos coletivos, grupos privados, biblioteca unificada, mapas avançados e roteiro completo de 50 etapas nesta sessão.
 
 ## Parte 2/4 — biblioteca de imagens e editor de mapas
 

@@ -119,7 +119,9 @@ class MapController extends Controller
             'background.folder',
             'layers.objects.asset.folder',
             'layers.objects.character',
-            ...($canManage ? [] : ['layers.objects.layer', 'layers.objects.map']),
+            'layers.objects.character.conditions',
+            'layers.objects.character.concentration',
+            ...($canManage ? [] : ['layers.objects.layer', 'layers.objects.map', 'layers.objects.character.linkedTokens']),
         ]);
 
         $layers = $map->layers
@@ -760,7 +762,7 @@ class MapController extends Controller
             'layer_id' => $object->room_map_layer_id,
             'asset_id' => $object->room_asset_id,
             'name' => $object->name,
-            ...app(\App\Services\RoomCharacterData::class)->token($room, $request->user(), $object),
+            ...app(\App\Services\RoomCharacterData::class)->token($room, $request->user(), $object, $canManage),
             'x' => $object->x,
             'y' => $object->y,
             'width' => $object->width,

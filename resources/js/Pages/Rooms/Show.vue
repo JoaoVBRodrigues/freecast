@@ -3,6 +3,7 @@ import CharacterPanel from '@/Components/CharacterPanel.vue';
 import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import { damageTypes } from '@/characterSheet';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import { useRoomEventRecovery, type RoomSyncEnvelope } from '@/composables/useRoomEventRecovery';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import {
@@ -22,7 +23,7 @@ import {
     X,
     Trash2,
 } from '@lucide/vue';
-import { nextTick, onUnmounted, reactive, ref } from 'vue';
+import { nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { echo, useEcho, useEchoPresence } from '@laravel/echo-vue';
 
 interface RoomMember {
@@ -37,7 +38,9 @@ interface RoomMessage {
     author_id?: number;
     author: string;
     recipient?: string | null;
-    message_type?: 'public' | 'narration' | 'private' | 'roll';
+    message_type?: 'public' | 'narration' | 'private' | 'action' | 'thought' | 'roll';
+    persona_character_id?: number | null;
+    persona_name?: string | null;
     body: string;
     assets?: Array<{ id: number; name: string; url: string }>;
     created_at: string;
@@ -63,14 +66,16 @@ interface Macro {
     revision: number;
 }
 
-interface RoomSyncEnvelope {
-    eventId: string;
-    roomId: number;
-    stream: 'room' | 'masters' | 'user';
-    sequence: number;
-    type: string;
-    commandId: string;
-    payload: Record<string, unknown>;
+interface PersonaCharacter {
+    id: number;
+    name: string;
+    is_npc?: boolean;
+    can_edit: boolean;
+}
+
+interface PersonaSnapshot {
+    characters: PersonaCharacter[];
+    active_persona_id: number | null;
 }
 
 interface PresenceUser {
@@ -89,6 +94,7 @@ const props = defineProps<{
     macros: Macro[];
     library_assets: Array<{ id: number; name: string; url: string }>;
     panels: Record<string, boolean>;
+    persona: PersonaSnapshot;
 }>();
 
 const panelState = reactive({ ...props.panels });
@@ -97,7 +103,9 @@ const showPanelMenu = ref(false);
 const messageList = ref<RoomMessage[]>([...props.messages]);
 const macroList = ref<Macro[]>([...props.macros]);
 const messageBody = ref('');
-const messageType = ref<'public' | 'narration' | 'private'>('public');
+const messageType = ref<'public' | 'narration' | 'private' | 'action' | 'thought'>('public');
+const personaSnapshot = ref(props.persona);
+const personaCharacterId = ref(props.persona.active_persona_id);
 const messageEditor = ref<HTMLTextAreaElement | null>(null);
 const recipientId = ref<number | null>(null);
 const selectedAssetIds = ref<number[]>([]);
@@ -117,14 +125,49 @@ const macroName = ref('');
 const macroBody = ref('');
 const macroScope = ref<'personal_room' | 'personal_global' | 'shared_room'>('personal_room');
 const macroError = ref('');
-const eventCursors = reactive({ room: 0, masters: 0, user: 0 });
-const receivedEvents = new Set<string>();
 const panels = [
     { key: 'library', label: 'Exibir Biblioteca da mesa' },
     { key: 'macros', label: 'Exibir Macros' },
     { key: 'combat', label: 'Exibir Tracker de Combate' },
     { key: 'participants', label: 'Exibir participantes' },
 ];
+
+function syncPersonas(snapshot: PersonaSnapshot) {
+    const characters = snapshot.characters.filter(character => character.can_edit && (props.can_manage || !character.is_npc));
+    const active = snapshot.active_persona_id;
+    if (active !== personaSnapshot.value.active_persona_id
+        || (personaCharacterId.value !== null && !characters.some(character => character.id === personaCharacterId.value))) {
+        personaCharacterId.value = active;
+    }
+    personaSnapshot.value = { characters, active_persona_id: active };
+}
+
+function selectConfirmedPersona(id: number) {
+    if (personaSnapshot.value.active_persona_id === id) personaCharacterId.value = id;
+}
+
+let personaReloading = false;
+let personaReloadPending = false;
+let personaDisposed = false;
+function refreshPersonasWithoutPanel() {
+    if (personaDisposed || panelState.combat) return;
+    if (personaReloading) {
+        personaReloadPending = true;
+        return;
+    }
+    personaReloading = true;
+    personaReloadPending = false;
+    router.reload({
+        only: ['persona'],
+        onFinish: () => {
+            personaReloading = false;
+            if (personaReloadPending) refreshPersonasWithoutPanel();
+        },
+    });
+}
+watch(() => props.persona, snapshot => {
+    if (!panelState.combat) syncPersonas(snapshot);
+});
 
 function messageKey(item: RoomMessage): string {
     if (item.pending) return `pending:${item.command_id}`;
@@ -175,12 +218,11 @@ function wrapMessageSelection(marker: string): void {
 }
 
 function applyEvent(event: RoomSyncEnvelope): void {
-    if (event.roomId !== props.room.id) return;
-    eventCursors[event.stream] = Math.max(eventCursors[event.stream], event.sequence);
-    if (receivedEvents.has(event.eventId)) return;
-    receivedEvents.add(event.eventId);
     const payload = event.payload;
-    if (event.type === 'characters.changed' || event.type.startsWith('map.')) characterVersion.value++;
+    if (event.type === 'characters.changed' || event.type.startsWith('map.')) {
+        characterVersion.value++;
+        refreshPersonasWithoutPanel();
+    }
 
     if (event.type === 'message.created') {
         const message = payload as unknown as RoomMessage;
@@ -206,30 +248,14 @@ function applyEvent(event: RoomSyncEnvelope): void {
     }
 }
 
-async function recoverEvents(): Promise<void> {
-    try {
-        let hasMore = true;
-        while (hasMore) {
-            const response = await axios.get(`/mesas/${props.room.id}/eventos`, {
-                params: { after: { ...eventCursors } },
-                headers: { Accept: 'application/json' },
-            });
-            const result = response.data as { events: RoomSyncEnvelope[]; cursor: typeof eventCursors; hasMore: boolean };
-            result.events.forEach(applyEvent);
-            eventCursors.room = Math.max(eventCursors.room, result.cursor.room ?? 0);
-            eventCursors.masters = Math.max(eventCursors.masters, result.cursor.masters ?? 0);
-            eventCursors.user = Math.max(eventCursors.user, result.cursor.user ?? 0);
-            hasMore = result.hasMore;
-        }
-    } catch (error) {
-        console.error('Não foi possível recuperar os eventos da mesa.', error);
-    }
-}
+const { receive: receiveEvent, recover: recoverEvents } = useRoomEventRecovery(props.room.id, applyEvent, (error) => {
+    console.error('Não foi possível recuperar os eventos da mesa.', error);
+});
 
 const presence = useEchoPresence<RoomSyncEnvelope>(
     `rooms.${props.room.id}`,
     '.room.state.changed',
-    applyEvent,
+    receiveEvent,
 );
 presence.channel()
     .here((users: PresenceUser[]) => {
@@ -243,16 +269,19 @@ presence.channel()
         onlineMembers.value = onlineMembers.value.filter((id) => id !== user.id);
     });
 
-useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', applyEvent, [], 'private');
+useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', receiveEvent, [], 'private');
 if (props.can_manage) {
-    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', applyEvent, [], 'private');
+    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveEvent, [], 'private');
 }
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
-    if (status === 'connected') { characterVersion.value++; void recoverEvents(); }
+    if (status === 'connected') { characterVersion.value++; refreshPersonasWithoutPanel(); void recoverEvents(); }
     else onlineMembers.value = [];
 });
-onUnmounted(stopObservingConnection);
+onUnmounted(() => {
+    personaDisposed = true;
+    stopObservingConnection();
+});
 
 const togglePanel = (key: string) => {
     panelState[key] = !panelState[key];
@@ -275,6 +304,10 @@ async function sendMessage(): Promise<void> {
             author_id: props.user_id,
             recipient: messageType.value === 'private' ? props.members.find((member) => member.id === recipientId.value)?.name ?? null : null,
             message_type: messageType.value,
+            persona_character_id: personaCharacterId.value,
+            persona_name: personaCharacterId.value
+                ? personaSnapshot.value.characters.find((character) => character.id === personaCharacterId.value)?.name ?? null
+                : null,
             body,
             assets: props.library_assets.filter((asset) => selectedAssetIds.value.includes(asset.id)),
             created_at: new Date().toISOString(),
@@ -287,6 +320,7 @@ async function sendMessage(): Promise<void> {
             body,
             message_type: messageType.value,
             recipient_user_id: messageType.value === 'private' ? recipientId.value : null,
+            persona_character_id: personaCharacterId.value,
             asset_ids: selectedAssetIds.value,
             idempotency_key: idempotencyKey,
         }, { headers: { Accept: 'application/json' } });
@@ -525,7 +559,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         </div>
                     </section>
 
-                    <section v-if="panelState.combat" class="room-panel combat-panel"><CharacterPanel :room-id="room.id" :can-manage="can_manage" :members="members" :assets="library_assets" :version="characterVersion" /></section>
+                    <section v-if="panelState.combat" class="room-panel combat-panel"><CharacterPanel :room-id="room.id" :can-manage="can_manage" :members="members" :assets="library_assets" :version="characterVersion" @snapshot="syncPersonas" @persona-selected="selectConfirmedPersona" /></section>
                 </aside>
 
                 <section class="room-panel chat-panel" aria-label="Conversa da mesa">
@@ -547,7 +581,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                             <span class="chat-avatar" :class="authorClass(item.author)">{{ item.author.slice(0, 1) }}</span>
                             <div class="chat-message-content">
                                 <header>
-                                    <strong>{{ item.author }}</strong>
+                                    <strong>{{ item.persona_name ?? item.author }}</strong>
                                     <small v-if="item.message_type === 'private'">{{ item.author_id === user_id ? `Para ${item.recipient}` : 'Mensagem privada' }}</small>
                                     <time>{{ timestamp(item.created_at) }}</time>
                                 </header>
@@ -579,7 +613,18 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                 <select v-model="messageType" aria-label="Tipo da mensagem" @change="recipientId = null">
                                     <option value="public">Pública</option>
                                     <option value="narration">Narração</option>
+                                    <option value="action">Ação</option>
+                                    <option value="thought">Pensamento</option>
                                     <option value="private">Privada</option>
+                                </select>
+                            </label>
+                            <label v-if="personaSnapshot.characters.length">
+                                <span class="sr-only">Interpretar personagem ou NPC</span>
+                                <select v-model.number="personaCharacterId" aria-label="Interpretar personagem ou NPC">
+                                    <option :value="null">Sem persona</option>
+                                    <option v-for="character in personaSnapshot.characters" :key="character.id" :value="character.id">
+                                        {{ character.name }}{{ character.is_npc ? ' · NPC' : '' }}
+                                    </option>
                                 </select>
                             </label>
                             <label v-if="messageType === 'private'">

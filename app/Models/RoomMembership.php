@@ -17,6 +17,7 @@ class RoomMembership extends Model
         'room_id',
         'user_id',
         'role',
+        'active_character_id',
     ];
 
     public function room(): BelongsTo

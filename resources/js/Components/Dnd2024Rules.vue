@@ -2,7 +2,14 @@
 import { abilities, damageTypes, skills2024, type Dnd2024Config, type SheetRules } from '@/characterSheet';
 import { ref } from 'vue';
 
-defineProps<{ config: Dnd2024Config; calculated?: SheetRules; busy: boolean }>();
+const props = defineProps<{
+    config: Dnd2024Config;
+    calculated?: SheetRules;
+    busy: boolean;
+    canManage: boolean;
+    conditions?: Array<{id:number; key:string; name:string; intensity:number; visibility:string}>;
+    concentration?: {id:number; source_name:string; spell_name?:string|null; status:string; visibility:string}|null;
+}>();
 const emit = defineEmits<{ command: [data: Record<string, unknown>] }>();
 const kind = ref('skill');
 const key = ref('arcana');
@@ -12,6 +19,15 @@ const health = ref('damage');
 const amount = ref(1);
 const damageType = ref('');
 const extraDamage = ref<Array<{ amount: number; type: string }>>([]);
+const conditionKey = ref('grappled');
+const customName = ref('');
+const conditionIntensity = ref(1);
+const conditionDuration = ref<number | null>(null);
+const conditionVisibility = ref<'public'|'masters'>('public');
+const concentrationSource = ref('');
+const concentrationSpell = ref('');
+const concentrationVisibility = ref<'public'|'masters'>('public');
+const concentrationDc = ref(10);
 const validAmount = (value: number) => Number.isInteger(value) && value >= 1 && value <= 1000000;
 function applyHealth() {
     if (health.value === 'damage' && extraDamage.value.length) {
@@ -24,6 +40,12 @@ function applyHealth() {
     emit('command', { action: health.value, amount: amount.value, damage_type: health.value === 'damage' && damageType.value ? damageType.value : null });
 }
 const signed = (value: number) => value >= 0 ? `+${value}` : String(value);
+const nativeConditions = [
+    ['grappled','Agarrado'], ['frightened','Amedrontado'], ['stunned','Atordoado'], ['prone','Caído'],
+    ['blinded','Cego'], ['charmed','Enfeitiçado'], ['poisoned','Envenenado'], ['exhaustion','Exaustão'],
+    ['incapacitated','Incapacitado'], ['unconscious','Inconsciente'], ['invisible','Invisível'],
+    ['paralyzed','Paralisado'], ['petrified','Petrificado'], ['restrained','Restringido'], ['deafened','Surdo'],
+];
 </script>
 
 <template>
@@ -83,6 +105,40 @@ const signed = (value: number) => value >= 0 ? `+${value}` : String(value);
                 </div>
                 <button type="button" :disabled="extraDamage.length >= 9" @click="extraDamage.push({ amount: 1, type: '' })">Adicionar parte de dano</button>
             </template>
+            <details>
+                <summary>Condições e concentração</summary>
+                <div class="rule-fields">
+                    <label>Condição <select v-model="conditionKey"><option v-for="[key,label] in nativeConditions" :key="key" :value="key">{{ label }}</option><option value="custom">Personalizada</option></select></label>
+                    <label v-if="conditionKey === 'custom'">Nome personalizado <input v-model="customName" maxlength="100" /></label>
+                    <label>Intensidade <input v-model.number="conditionIntensity" type="number" min="1" max="10" /></label>
+                    <label>Duração em rodadas <input v-model.number="conditionDuration" type="number" min="1" max="1000" :placeholder="conditionDuration === null ? 'Sem expiração' : ''" /></label>
+                    <label v-if="props.canManage">Visibilidade <select v-model="conditionVisibility"><option value="public">Mesa</option><option value="masters">Somente mestre</option></select></label>
+                    <button type="button" :disabled="busy || (conditionKey === 'custom' && !customName.trim())" @click="emit('command', { action: 'apply-condition', condition_key: conditionKey, custom_name: customName, intensity: conditionIntensity, duration_rounds: conditionDuration, visibility: conditionVisibility })">Aplicar condição</button>
+                </div>
+                <div v-if="props.conditions?.length" class="condition-list">
+                    <article v-for="condition in props.conditions" :key="condition.id">
+                        <strong>{{ condition.name }}</strong>
+                        <span> · intensidade {{ condition.intensity }} · {{ condition.visibility === 'masters' ? 'mestre' : 'mesa' }}</span>
+                        <button type="button" :disabled="busy" @click="emit('command', { action: 'remove-condition', condition_id: condition.id })">Remover</button>
+                    </article>
+                </div>
+                <div class="rule-fields">
+                    <label>Fonte da concentração <input v-model="concentrationSource" maxlength="100" placeholder="Nome da magia ou efeito" /></label>
+                    <label>Magia <input v-model="concentrationSpell" maxlength="100" /></label>
+                    <label v-if="props.canManage">Visibilidade <select v-model="concentrationVisibility"><option value="public">Mesa</option><option value="masters">Somente mestre</option></select></label>
+                    <button type="button" :disabled="busy || !concentrationSource.trim()" @click="emit('command', { action: 'start-concentration', source_name: concentrationSource, spell_name: concentrationSpell || null, visibility: concentrationVisibility })">Ativar concentração</button>
+                    <button v-if="props.concentration?.status === 'active'" type="button" :disabled="busy" @click="emit('command', { action: 'end-concentration' })">Encerrar concentração</button>
+                </div>
+                <p v-if="props.concentration?.status === 'active'">Concentrando em <strong>{{ props.concentration.source_name }}</strong><span v-if="props.concentration.spell_name"> ({{ props.concentration.spell_name }})</span>.</p>
+                <div v-if="props.concentration?.status === 'active'" class="rule-fields">
+                    <label>CD do teste de concentração <input v-model.number="concentrationDc" type="number" min="1" max="100" /></label>
+                    <button type="button" :disabled="busy" @click="emit('command', { action: 'concentration-save', concentration_dc: concentrationDc })">Solicitar teste de concentração</button>
+                    <template v-if="props.canManage">
+                        <button type="button" :disabled="busy" @click="emit('command', { action: 'concentration-intervene', intervention: 'maintain' })">Mestre mantém</button>
+                        <button type="button" :disabled="busy" @click="emit('command', { action: 'concentration-intervene', intervention: 'end' })">Mestre encerra</button>
+                    </template>
+                </div>
+            </details>
         </template>
     </fieldset>
 </template>

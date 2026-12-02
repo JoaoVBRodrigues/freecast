@@ -64,3 +64,33 @@ A busca de um registro adicional para detectar o fim manteve a contagem SQL. Com
 | Painel da ficha | 40,80 kB | 59,57 kB | 16,91 kB |
 
 O aviso do Vite sobre o chunk principal acima de 500 kB permanece. O painel incorpora os formulários de armas e descansos. Permanecem por medir anexos no chat, custo de comandos simultâneos, latência WebSocket, renderização e sessões longas.
+
+## Ciclo 4C · Reconciliação
+
+Antes da correção, a ficha e o replay da sala usavam intervalos visíveis de 1,5 s. Os três contextos do trace de baseline do Ciclo 3 iniciaram 16–17 GETs para `/personagens` e `/eventos` por contexto nos últimos 12 s registrados. Apenas 0–2 respostas HTTP 200 terminaram nessa janela. O baseline concorria com o outro cenário e parou esperando uma atualização, portanto as duas rodadas têm cargas diferentes.
+
+Em uma janela de 12 s sem ações com os três contextos da mesa do Ciclo 4, o mestre iniciou 2 GETs de eventos e 3 de ficha. A proprietária iniciou 1 e 2. O observador iniciou 1 e 3. Isso corresponde a 15–25 chamadas por minuto por contexto nessa amostra curta. A ficha usa fallback de 5 s, o replay 8 s e as camadas do mapa 12 s. Eventos do Reverb e reconexão podem solicitar atualizações adicionais. O servidor carrega condições, concentração e tokens vinculados em lote.
+
+Na repetição que incluiu reatribuição da ficha e remoção do NPC, cada contexto iniciou dois GETs de eventos e dois de fichas em 12 s. O total foi de quatro requisições por contexto, equivalente a 20 por minuto nessa janela.
+
+| Chunk minificado | Entrada do Ciclo 4C | Ciclo 4C |
+|---|---:|---:|
+| Principal | 598,75 kB | 598,75 kB |
+| Mesa | 23,75 kB | 23,73 kB |
+| Mapa | 44,32 kB | 44,02 kB |
+| Ficha | 65,55 kB | 68,47 kB |
+
+A amostra em ociosidade conta início de requisições e não mede latência WebSocket, sobreposição de carga ou desempenho externo. Os números de payload e SQL para o benchmark sintético têm metodologia separada.
+
+### Kernel HTTP e PostgreSQL
+
+O benchmark de kernel em Windows, PHP 8.2.12 e PostgreSQL 17.11 passou com 38 asserções. A série mantém um aquecimento e três amostras por caminho, com serviços de navegador desligados.
+
+| Leitura | Consultas C3 → C4C | p50 C3 → C4C | p95 C3 → C4C | Bytes no C4C |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 → 4 | 37,85 → 27,40 ms | 48,70 → 41,71 ms | 18.928 |
+| 50 mensagens no meio do histórico | 4 → 4 | 23,07 → 40,00 ms | 39,66 → 61,17 ms | 18.907 |
+| Biblioteca com 1.000 imagens | 6 → 6 | 101,89 → 107,69 ms | 103,35 → 109,78 ms | 162.423 |
+| Cena com 100 tokens e 1.000 imagens | 11 → 11 | 145,65 → 180,56 ms | 159,65 → 196,00 ms | 194.368 |
+
+O histórico inclui metadados de autoria por persona, inclusive nos registros com valores nulos. Os cenários intermediário e de mapa tiveram latências maiores nesta amostra curta. A cena sintética não mede 100 fichas vinculadas e a série não estabelece uma regressão reproduzível sob carga.

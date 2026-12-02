@@ -101,13 +101,28 @@ test('36 etapas da mesa privada com biblioteca, D&D 2024 e combate', async ({ br
             await makeFolder('Segredos', 'Universo', true);
             await makeFolder('Rascunhos', 'Universo');
             const tree = master.getByRole('complementary', { name: 'Pastas da biblioteca' });
+            const source = tree.getByRole('button', { name: 'Rascunhos', exact: true });
+            const target = tree.getByRole('button', { name: 'História', exact: true });
             master.once('dialog', dialog => dialog.accept());
-            await tree.getByRole('button', { name: 'Rascunhos', exact: true }).dragTo(tree.getByRole('button', { name: 'História', exact: true }));
+            const [patch] = await Promise.all([
+                master.waitForResponse(response =>
+                    response.request().method() === 'PATCH'
+                    && new URL(response.url()).pathname.startsWith(`${roomPath}/biblioteca/pastas/`)),
+                source.dragTo(target),
+            ]);
+            expect(patch.status()).toBe(302);
+            const payload = patch.request().postDataJSON();
+            expect(payload).toMatchObject({ name: 'Rascunhos', is_master_only: false, revision: 1 });
             await expect.poll(async () => {
                 const response = await master.request.get(`${roomPath}/biblioteca/projecao`);
                 const { folders } = await response.json() as { folders: Array<{ id: number; name: string; parent_id: number | null }> };
-                return folders.some(folder => folder.name === 'Rascunhos' && folder.parent_id === folders.find(item => item.name === 'História')?.id);
+                const draftFolder = folders.find(folder => folder.name === 'Rascunhos');
+                const historyFolder = folders.find(folder => folder.name === 'História');
+                return draftFolder !== undefined && historyFolder !== undefined && draftFolder.parent_id === historyFolder.id
+                    && payload.parent_id === historyFolder.id && new URL(patch.url()).pathname.endsWith(`/pastas/${draftFolder.id}`);
             }, wait).toBe(true);
+            await master.reload();
+            await expect(target.locator('xpath=../..').getByRole('button', { name: 'Rascunhos', exact: true })).toBeVisible(wait);
             const makeDocument = async (title: string, body: string, folder: string) => {
                 await button(master, 'Novo documento').click();
                 await master.getByLabel('Título do documento').fill(title);
@@ -235,6 +250,7 @@ test('36 etapas da mesa privada com biblioteca, D&D 2024 e combate', async ({ br
             await button(a, 'Enviar mensagem').click();
             await expect(master.locator('.chat-message-roll')).toContainText('1d20+2', wait);
             await button(a, 'Navegadora').click();
+            await expect(button(a, 'Rolar pela ficha')).toBeEnabled(wait);
             await a.getByLabel('Modo da rolagem').selectOption('advantage');
             await button(a, 'Rolar pela ficha').click();
             await expect(a.getByText('Rolagem publicada para você e para o mestre.')).toBeVisible(wait);
@@ -255,8 +271,11 @@ test('36 etapas da mesa privada com biblioteca, D&D 2024 e combate', async ({ br
             await a.goto(mapPath);
             await openMapInspector(a);
             await button(a, 'Navegadora').click();
+            const applyHealth = button(a, 'Aplicar alteração de PV');
+            await expect(applyHealth).toBeEnabled(wait);
             await a.getByLabel('Quantidade de PV').fill('5');
-            await button(a, 'Aplicar alteração de PV').click();
+            const damage = await afterMutation(a, '/personagens/comandos', () => applyHealth.click());
+            expect(damage.request().postDataJSON()).toMatchObject({ action: 'damage', amount: 5 });
             await expect(a.getByText('Pontos de vida atualizados.')).toBeVisible(wait);
             await expect(a.getByLabel('PV atual', { exact: true })).toHaveValue('13');
             await button(a, 'Fechar ficha').click();

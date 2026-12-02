@@ -41,7 +41,9 @@ export function startLibraryDrag(event: DragEvent, item: LibraryDragItem) {
 }
 
 export function allowLibraryDrop(event: DragEvent) {
-    if (!event.dataTransfer?.types.includes(libraryDragType)) return;
+    if (!event.dataTransfer) return;
+    const types = Array.from(event.dataTransfer.types);
+    if (!types.includes(libraryDragType)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
 }

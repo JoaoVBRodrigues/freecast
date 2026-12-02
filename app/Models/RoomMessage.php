@@ -14,11 +14,13 @@ class RoomMessage extends Model
         'message_type',
         'recipient_user_id',
         'asset_ids',
+        'persona_character_id',
+        'persona_name',
     ];
 
     protected function casts(): array
     {
-        return ['asset_ids' => 'array'];
+        return ['asset_ids' => 'array', 'persona_character_id' => 'integer'];
     }
 
     public function room(): BelongsTo

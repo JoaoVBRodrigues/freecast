@@ -35,6 +35,7 @@ async function refresh() {
     try {
         const { data } = await axios.get<LibraryProjection>(`${base}/projecao`, { params: { q: search.value || undefined } });
         if (generation === projectionRequest) records.value = data;
+        return data;
     } catch {
         if (generation === projectionRequest) records.value = undefined;
         error.value = 'Não foi possível consultar a biblioteca.';
@@ -145,6 +146,7 @@ async function updateFolder(item: LibraryFolder) {
     if (busy.value) return;
     busy.value = true;
     error.value = '';
+    status.value = '';
     try {
         await axios.patch(`${base}/pastas/${item.id}`, {
             name: item.name, parent_id: item.parent_id, is_master_only: item.private_scope, revision: item.revision,
@@ -153,22 +155,43 @@ async function updateFolder(item: LibraryFolder) {
         // Update the image tree and folder selector from the same server projection.
         emit('folders-changed');
         await refresh();
+        status.value = 'Pasta atualizada.';
     } catch (failure) {
-        error.value = axios.isAxiosError(failure) ? failure.response?.data.message ?? 'Não foi possível mover a pasta.' : 'Não foi possível mover a pasta.';
+        const response = axios.isAxiosError(failure) ? failure.response : undefined;
+        if (response?.status === 409) {
+            emit('folders-changed');
+            await refresh();
+        }
+        error.value = response?.data.message ?? 'Não foi possível mover a pasta.';
     } finally { busy.value = false; }
 }
 
 async function handleDrop({ item, folderId }: LibraryDrop) {
-    if (!records.value?.can_manage || busy.value) return;
-    const target = folderId === null ? 'Raiz' : folderMap.value.get(folderId)?.name;
-    if (!target) return;
+    if (busy.value) return;
+    let projection = records.value;
+    // Inertia can render a newly created folder before this panel receives its library event.
+    if (!projection?.can_manage
+        || (folderId !== null && !projection.folders.some(folder => folder.id === folderId))
+        || (item.kind === 'folder' && !projection.folders.some(folder => folder.id === item.id))) {
+        projection = await refresh();
+    }
+    if (!projection?.can_manage || busy.value) return;
+    const target = folderId === null ? 'Raiz' : projection.folders.find(folder => folder.id === folderId)?.name;
+    if (!target) {
+        error.value = 'A pasta de destino não está mais disponível.';
+        return;
+    }
     if (item.kind === 'folder') {
-        const folder = folderMap.value.get(item.id);
-        if (folder && folder.parent_id !== folderId && window.confirm(`Mover “${folder.name}” para “${target}”?`)) {
+        const folder = projection.folders.find(folder => folder.id === item.id);
+        if (!folder) {
+            error.value = 'A pasta de origem não está mais disponível.';
+            return;
+        }
+        if (folder.parent_id !== folderId && window.confirm(`Mover “${folder.name}” para “${target}”?`)) {
             await updateFolder({ ...folder, private_scope: folder.private_scope ?? folder.is_master_only, parent_id: folderId });
         }
     } else {
-        const document = records.value.documents.find(entry => entry.id === item.id);
+        const document = projection.documents.find(entry => entry.id === item.id);
         if (document && document.folder_id !== folderId && window.confirm(`Mover “${document.title}” para “${target}”?`)) {
             const result = await command('patch', `${base}/documentos/${document.id}`, { folder_id: folderId, revision: document.revision });
             if (result) status.value = 'Documento movido.';

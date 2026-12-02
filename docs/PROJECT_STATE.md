@@ -1,8 +1,14 @@
 # Estado do Freecast
 
-Referência de retomada em 30/11/2026. O produto mantém a base Laravel 12 / Vue 3 / PostgreSQL / Reverb. O Ciclo 3 parte de `d3b4856`. O [relatório do Ciclo 3](audit/CYCLE_03_REPORT.md) reúne resultados e limites.
+Referência de retomada em 1/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 4C começou em `3e73cdc` com alterações locais dos Ciclos 4 e 4B. [Relatório do Ciclo 4C](audit/CYCLE_04C_REPORT.md).
 
 ## Mudanças desta rodada
+
+- **Ciclo 4C.** A biblioteca busca a revisão autorizada antes de confirmar o movimento quando a árvore chega primeiro. O painel de ficha preserva rascunhos durante mudanças remotas e aguarda o snapshot da revisão salva antes de liberar a próxima ação. As três regressões anteriores passaram, incluindo o arraste de Rascunhos para História e o descanso após a conjuração. [Análise](audit/CYCLE_04_REGRESSION_ANALYSIS.md).
+- **Sincronização e personas.** Lacunas do WebSocket acionam recuperação ordenada. O compositor atualiza a persona ativa com o snapshot autorizado e a reatribuição revoga a seleção anterior. Detalhes de condição permanecem na audiência dos mestres, e a mesa busca a projeção atual. O cenário dedicado validou condições, concentração, personas e reconexão em três contextos.
+
+- **Ciclo 4 — continuidade parcial.** Foram adicionadas condições nativas/personalizadas, concentração com teste de resistência 2024, personagem ativo por matrícula, NPC controlado pelo mestre e tipos de mensagem ação/pensamento com autoria por persona. A migração aditiva foi aplicada no desenvolvimento após backup. O baseline PHP passou com 119 testes e 1309 asserções. O build passou. A regressão Playwright de personagens/combate falhou em 2 cenários ao não reapresentar personagens na UI; está registrada como pendência, não como aprovação.
+- **Ciclo 4B — recuperação parcial.** `characters.spec.ts` passou em três contexts após corrigir a reconciliação de personagens e da lista de tokens. Cycle 2/3 permaneceram com falhas independentes: arraste de `Rascunhos` para `História` e descanso/revisão da ficha. Não foram marcados como aprovados.
 
 - **Armas.** Na ficha D&D 2024, abra **Armas e ataques**, cadastre arma, dados e tipo de dano, então salve. Reabra a ficha para atacar normalmente, com vantagem, desvantagem ou ajuste personalizado. Dano, crítico e dano adicional têm botões separados. Os cartões chegam ao autor e aos mestres.
 - **Descansos, recursos e magias.** Cadastre dados de vida por classe. Nas abas **Contadores** e **Magias**, configure reposição, magias preparadas e espaços. Após salvar, abra **Dados de vida, descansos e recursos** para gastar contadores, conjurar e descansar. As ações usam a configuração salva.
@@ -39,6 +45,6 @@ O comando de migration dispensa seed. A migração `2026_11_30_000100_add_campai
 
 ## Pendências
 
-A próxima fatia começa por **condições e concentração**, seguida de **personagem ativo, NPC e chat narrativo**. Faltam efeitos de magia, iniciativa coletiva e controle de turnos. A biblioteca ainda precisa de vínculos de mapas e fichas, ordenação, busca de conteúdo e tratamento das mudanças de visibilidade em sessões já abertas. Consulte o [relatório do Ciclo 3](audit/CYCLE_03_REPORT.md) para o roteiro atual e o [relatório do Ciclo 2](audit/CYCLE_02_REPORT.md) para a validação anterior.
+A próxima fatia é **efeitos reutilizáveis de magia**, seguida de iniciativa coletiva e turnos. Grupos privados, biblioteca unificada, macros estruturadas, mapas avançados, piloto externo e restauração seguem pendentes. [Relatório do Ciclo 4C](audit/CYCLE_04C_REPORT.md).
 
 [Matriz de requisitos](FEATURE_MATRIX.md) · [Roadmap](ROADMAP.md) · [Arquitetura](architecture/ARCHITECTURE.md) · [Relatório final](audit/FINAL_AUDIT.md).
