@@ -1,4 +1,4 @@
-param([switch]$ServicesStopped)
+param([switch]$ServicesStopped, [switch]$FunctionalSmoke)
 
 # Run after the isolated browser, HTTP, Reverb and queue processes have stopped.
 # This rehearsal copies only freecast_test and the isolated Playwright private disk.
@@ -90,6 +90,7 @@ if ($tableRows.Count -eq 0) { throw 'The isolated test database has no applicati
 $targetCreated = $false
 $archiveCreated = $false
 $workCreated = $false
+$functionalSmokePassed = $false
 try {
     $null = Invoke-RestoreDocker -Step 'Archive directory creation' -Arguments @('mkdir', '-m', '700', $archiveDirectory)
     $archiveCreated = $true
@@ -114,6 +115,11 @@ try {
     if ($backupFiles.Count -eq 0 -or $restoredFiles.Count -eq 0 -or
         (Compare-Object $sourceFiles $backupFiles -CaseSensitive) -or (Compare-Object $sourceFiles $restoredFiles -CaseSensitive)) {
         throw 'Restored private storage differs in file paths, sizes or SHA-256 hashes.'
+    }
+
+    if ($FunctionalSmoke) {
+        & node (Join-Path $PSScriptRoot 'smoke-restored-campaign.mjs') $targetDatabase $restoredDisk
+        $functionalSmokePassed = $LASTEXITCODE -eq 0
     }
 
     if ((Invoke-RestoreDocker -Step 'Final source isolation check' -Arguments $connectionArguments) -ne "$($sourceDatabase):0" -or
@@ -155,5 +161,10 @@ try {
     privateFiles = $sourceFiles.Count
     databaseFingerprintMatched = $true
     privateSha256Matched = $true
+    functionalSmokePassed = $functionalSmokePassed
     disposableCopiesRemoved = $true
 } | ConvertTo-Json -Compress
+
+if ($FunctionalSmoke -and -not $functionalSmokePassed) {
+    throw 'The data was restored and checked, but the application smoke did not pass.'
+}

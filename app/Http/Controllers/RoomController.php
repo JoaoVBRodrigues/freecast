@@ -219,14 +219,18 @@ class RoomController extends Controller
             'password' => ['nullable', 'string', 'max:100'],
         ]);
 
-        if (! $room->is_public && (! isset($data['password']) || ! Hash::check($data['password'], $room->password_hash))) {
-            abort(403);
-        }
+        DB::transaction(function () use ($request, $room, $data) {
+            $locked = Room::query()->whereKey($room->id)->lockForUpdate()->firstOrFail();
+            abort_if($locked->bannedUsers()->whereKey($request->user()->id)->exists(), 403);
+            if (! $locked->is_public && (! isset($data['password']) || ! Hash::check($data['password'], $locked->password_hash))) {
+                abort(403);
+            }
 
-        $room->memberships()->firstOrCreate(
-            ['user_id' => $request->user()->id],
-            ['role' => RoomMembership::ROLE_PLAYER],
-        );
+            $locked->memberships()->firstOrCreate(
+                ['user_id' => $request->user()->id],
+                ['role' => RoomMembership::ROLE_PLAYER],
+            );
+        }, 3);
 
         return to_route('rooms.show', $room);
     }
@@ -238,17 +242,6 @@ class RoomController extends Controller
         app(ReverbConnectionTerminator::class)->terminate($request->user()->id);
 
         return to_route('rooms.index')->with('status', 'Você saiu da mesa.');
-    }
-
-    public function removeMember(Request $request, Room $room, int $memberId): RedirectResponse
-    {
-        Gate::authorize('manage', $room);
-        abort_if($memberId === $room->owner_id, 403);
-        $membership = $room->memberships()->where('user_id', $memberId)->firstOrFail();
-        $membership->delete();
-        app(ReverbConnectionTerminator::class)->terminate($memberId);
-
-        return back()->with('status', 'O acesso do participante foi revogado.');
     }
 
     public function toggleFavorite(Request $request, Room $room): RedirectResponse

@@ -1,5 +1,24 @@
 # Relatório de testes
 
+## Ciclo 6 · Consolidação para o beta privado
+
+O baseline de `23e81b8` reproduziu 133 testes PHP e 1.668 asserções. A checagem de schema consultou o desenvolvimento em modo leitura. As três migrations do Ciclo 5 estavam pendentes ali e presentes em `freecast_test`. O banco real ficou fora dos testes.
+
+Os testes focados passaram com 9 testes e 219 asserções para ritual, concentração e audiências. A correção defensiva de previews e recibos passou com 10 testes e 299 asserções para mapa, sala e rolagens. A antiga asserção de broadcast de preview reservado foi substituída pela verificação de ausência, com o preview público ainda exercitado. A revisão independente e as evidências ficam no [relatório do ciclo](../audit/CYCLE_06_REPORT.md).
+
+O Playwright MCP abriu a página de login em loopback. Use `Run-Part4ATests.ps1 -Action Prepare`, `Serve`, `Reverb` e `Worker` para preparar as dependências do Chromium. Execute os cenários em terminal separado configurado por `Use-Part4ATestEnvironment.ps1`.
+
+O Chromium executou os 11 cenários com dois workers e passou todos em 11,1 minutos. O resultado cobre as oito regressões e os cenários de Markdown, rolagens por audiência e administração da mesa. As evidências estão em `test-results/parte4d-cycle6`. A fila e o ritual foram exercitados dentro do cenário de efeitos do Ciclo 5, em três sessões.
+
+A suíte final passou com **141 testes e 1.891 asserções** após desligar Apache, Reverb e worker de teste. O build final passou. A verificação operacional aprovou seis recusas do launcher de beta e sete cenários de falha simulada dos scripts isolados. [Resultado de restauração](../audit/CYCLE_06_REPORT.md#f-segurança).
+
+~~~powershell
+$env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle6'
+npx.cmd playwright test tests/Browser/characters.spec.ts tests/Browser/cycle2.spec.ts tests/Browser/cycle3.spec.ts tests/Browser/cycle4.spec.ts tests/Browser/cycle5.spec.ts tests/Browser/cycle5-library.spec.ts tests/Browser/cycle5-groups.spec.ts tests/Browser/cycle5-macros.spec.ts tests/Browser/cycle6-library-markdown.spec.ts tests/Browser/cycle6-roll-audiences.spec.ts tests/Browser/cycle6-room-administration.spec.ts --workers=1
+~~~
+
+O [roteiro de aceitação do beta](BETA_ACCEPTANCE.md) conserva 46 etapas aplicáveis e a numeração original. Paredes, portas, luz e visão individual estão adiadas.
+
 ## Ciclo 5 · Efeitos, combate, biblioteca e grupos
 
 O baseline em `105bfdc` passou com 121 testes PHP e 1.337 asserções. Os testes focados de magias, iniciativa coletiva e referências da biblioteca passaram com 147 asserções em sete cenários. A primeira rodada Chromium aprovou os 36 passos de `cycle2.spec.ts`, os fluxos de `cycle3.spec.ts` e `cycle4.spec.ts` e a aplicação de magia com concorrência em `cycle5.spec.ts`. `characters.spec.ts` parou durante a transição de login. O primeiro teste da biblioteca parou no seletor da ficha. Os traces ficaram em `test-results/parte4d-cycle5`. [Relatório do ciclo](../audit/CYCLE_05_REPORT.md).

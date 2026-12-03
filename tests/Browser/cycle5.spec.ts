@@ -107,6 +107,7 @@ test('Ciclo 5 aplica uma cura preparada com concentração em três sessões', a
             const editor = master.getByRole('dialog', { name: 'Informações da magia' });
             await field(editor, 'Nome da magia').fill(spell);
             await field(editor, 'Preparada').check();
+            await field(editor, 'Pode ser conjurada como ritual').check();
             await field(editor, 'Tipo de efeito').selectOption('heal');
             await field(editor, 'Dados do efeito').fill('1d4+10');
             await field(editor, 'Exige concentração').check();
@@ -254,6 +255,49 @@ test('Ciclo 5 aplica uma cura preparada com concentração em três sessões', a
             await command(master, combatCommand, () => button(master, 'Turno anterior').click());
             await master.reload();
             await expect(list.locator('li.active')).toContainText(movedName, wait);
+        });
+
+        await test.step('Conjura a magia como ritual com o espaço já gasto', async () => {
+            await player.reload();
+            await button(character(player, casterId), caster).click();
+            await expect(button(player, 'Salvar personagem')).toBeEnabled(wait);
+            const recovery = player.getByText('Dados de vida, descansos e recursos', { exact: true });
+            await recovery.click();
+            await field(recovery.locator('..'), 'Magia para conjurar').selectOption({ label: `${spell} · Nível 1` });
+            const result = await command(player, characterCommand, () => button(player, 'Conjurar como ritual (+10 min)').click());
+            expect(result.summary).toMatchObject({ ritual: true, additional_casting_minutes: 10, slot_spent: false });
+            await expect(card(master).filter({ hasText: 'Ritual (+10 min)' })).toBeVisible(wait);
+        });
+
+        await test.step('Dois danos mantêm solicitações distintas de concentração após recarga', async () => {
+            await button(character(master, casterId), caster).click();
+            const amount = field(master, 'Quantidade de PV');
+            const apply = button(master, 'Aplicar alteração de PV');
+            await expect(apply).toBeEnabled(wait);
+            for (const damage of [25, 60]) {
+                await amount.fill(String(damage));
+                const result = await command(master, characterCommand, () => apply.click());
+                expect(result.summary.adjusted).toBe(damage);
+                await expect(apply).toBeEnabled(wait);
+            }
+
+            await player.reload();
+            await button(character(player, casterId), caster).click();
+            const heading = player.getByText('Condições e concentração', { exact: true });
+            await heading.click();
+            const pending = heading.locator('..').getByRole('status');
+            await expect(pending).toContainText('Testes pendentes: 2. Próximo teste de concentração com CD 12', wait);
+            const path = info.outputPath('ciclo6-concentracao-pendente.png');
+            await pending.screenshot({ path });
+            await info.attach('Solicitações de concentração em ordem de dano', { path, contentType: 'image/png' });
+
+            await command(master, characterCommand, () => button(master, 'Reverter última alteração de PV').click());
+            await expect(pending).toContainText('Testes pendentes: 1. Próximo teste de concentração com CD 12', wait);
+            const snapshot = await observer.request.get(`${roomPath}/personagens`);
+            expect(snapshot.ok()).toBe(true);
+            const { characters } = await snapshot.json();
+            expect(characters.find((entry: { id: number }) => entry.id === casterId).concentration)
+                .toMatchObject({ pending_dc: null, pending_count: 0 });
         });
     } finally {
         await Promise.all([playerContext.close(), observerContext.close()]);

@@ -19,6 +19,7 @@ const icons = { select: MousePointer2, ruler: Ruler, line: Minus, rectangle: Squ
             <button v-if="selected !== null" type="button" :disabled="!canDelete || busy" @click="$emit('remove')">Remover desenho</button>
         </div>
         <details v-if="canManage"><summary>Escala e névoa manual</summary>
+            <p class="map-tools-privacy">A névoa oculta entidades na projeção dos jogadores. A imagem de fundo é carregada inteira por quem tem acesso ao mapa. Guarde detalhes secretos em tokens e camadas restritos ao mestre.</p>
             <form class="map-tools-row" @submit.prevent="$emit('scale')">
                 <label>1 célula = <input :value="scale" aria-label="Escala da régua" type="number" min="0.001" max="1000000" step="0.001" required @input="$emit('update:scale',Number(($event.target as HTMLInputElement).value))" /></label>
                 <label>Unidade <input :value="unit" aria-label="Unidade da régua" maxlength="20" required @input="$emit('update:unit',($event.target as HTMLInputElement).value)" /></label>

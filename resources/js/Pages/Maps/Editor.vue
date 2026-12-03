@@ -4,6 +4,7 @@ import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import MapToolsOverlay from '@/Components/MapToolsOverlay.vue';
 import { useMapTools, type Drawing, type ToolMap } from '@/composables/useMapTools';
 import { useRoomEventRecovery, type RoomSyncEnvelope } from '@/composables/useRoomEventRecovery';
+import { isRoomAccessEvent, useRoomAccessReconciliation } from '@/composables/useRoomAccessReconciliation';
 import CharacterPanel from '@/Components/CharacterPanel.vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import type { MapAsset, MapLayer, MapObject } from '@/types/maps';
@@ -193,7 +194,18 @@ watch(selectedObject, (object) => {
     }
 });
 
+const reconcileRoomAccess = useRoomAccessReconciliation(props.room.id, () => props.can_manage, ({ room, members }) => {
+    if (room.title !== props.room.title) refreshProjection('room');
+    if (props.can_manage) {
+        const candidates = members.filter(member => member.role === 'player');
+        const current = new Map(props.assignable_members.map(member => [member.id, member.name]));
+        if (current.size !== candidates.length || candidates.some(member => current.get(member.id) !== member.name)) {
+            refreshProjection('assignable_members');
+        }
+    }
+});
 const { receive: receiveRoomEvent, recover: recoverRoomEvents } = useRoomEventRecovery(props.room.id, applyRoomEvent, (error) => {
+    if (axios.isAxiosError(error) && error.response?.status === 403) void reconcileRoomAccess();
     editorError.value = 'A conexão foi retomada, mas não foi possível recuperar todas as alterações.';
     console.error('Falha ao recuperar eventos do mapa.', error);
 });
@@ -212,13 +224,12 @@ useEchoPresence<ObjectPreview>(
 );
 
 if (props.can_manage) {
-    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveRoomEvent, [], 'private');
-    useEcho<ObjectPreview>(`rooms.${props.room.id}.masters`, '.room.object.preview', applyObjectPreview, [], 'private');
+    useEchoPresence<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveRoomEvent);
 }
 useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', receiveRoomEvent, [], 'private');
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
-    if (status === 'connected') { characterVersion.value++; void recoverRoomEvents(); }
+    if (status === 'connected') { void reconcileRoomAccess(); characterVersion.value++; void recoverRoomEvents(); }
 });
 const pendingProjection = new Set<string>();
 let projectionVisit = false;
@@ -244,6 +255,7 @@ function refreshProjection(...fields: string[]) {
 }
 
 function applyRoomEvent(event: RoomSyncEnvelope): void {
+    if (isRoomAccessEvent(event.type)) void reconcileRoomAccess();
     if (event.type === 'characters.changed') { characterVersion.value++; refreshProjection('layers'); }
     // Sheet visibility is global: a covered representation on another map also
     // removes its name/PV from tokens and open sheet/combat panels on this map.

@@ -118,6 +118,7 @@ const modifier = (score:number) => { const value = Math.floor((score - 10)/2); r
         <WorkspaceDialog :open="Boolean(editingSpell)" title="Informações da magia" @close="editingSpell = null">
             <div v-if="editingSpell" class="spell-information">
                 <SheetFields :model="editingSpell" :fields="spellFields" />
+                <label v-if="sheet.template === dnd2024Template && editingSpell.level > 0" class="sheet-check"><input v-model="editingSpell.ritual" type="checkbox" /> Pode ser conjurada como ritual</label>
                 <fieldset v-if="sheet.template === dnd2024Template" class="spell-effect">
                     <legend>Efeito da magia</legend>
                     <div class="sheet-field-grid">

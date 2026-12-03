@@ -21,7 +21,7 @@ class CharacterSheet
         'equipment' => [100, ['name' => 'name', 'weight' => 'number', 'properties' => 'text', 'range' => 'short', 'attack' => 'short', 'damage' => 'short', 'type' => 'short', 'ammunition' => 'number', 'quantity' => 'number']],
         'defenses' => [40, ['name' => 'name', 'weight' => 'number', 'type' => 'short', 'active' => 'bool', 'armor_class' => 'number', 'disadvantage' => 'bool', 'properties' => 'text']],
         'spell_slots' => [9, ['level' => 'level', 'total' => 'requiredNumber', 'spent' => 'requiredNumber']],
-        'spells' => [200, ['name' => 'name', 'level' => 'spellLevel', 'prepared' => 'bool', 'casting_time' => 'short', 'range' => 'short', 'components' => 'short', 'duration' => 'short', 'attack' => 'short', 'save' => 'short', 'damage' => 'short', 'description' => 'description', 'effect' => 'effect']],
+        'spells' => [200, ['name' => 'name', 'level' => 'spellLevel', 'prepared' => 'bool', 'ritual' => 'bool', 'casting_time' => 'short', 'range' => 'short', 'components' => 'short', 'duration' => 'short', 'attack' => 'short', 'save' => 'short', 'damage' => 'short', 'description' => 'description', 'effect' => 'effect']],
     ];
 
     private static function identityKeys(): array
@@ -148,6 +148,9 @@ class CharacterSheet
                 $item = [];
                 foreach ($fields as $key => $kind) {
                     $value = $entry[$key] ?? null;
+                    if ($key === 'ritual' && (! $value || $input['template'] !== Dnd2024::TEMPLATE)) {
+                        continue;
+                    }
                     if ($kind === 'effect') {
                         if ($value !== null) {
                             if ($input['template'] !== Dnd2024::TEMPLATE || ! isset($value['dice'], $value['type'], $value['version'])

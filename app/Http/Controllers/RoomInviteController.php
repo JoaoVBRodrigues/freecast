@@ -74,6 +74,7 @@ class RoomInviteController extends Controller
     {
         $invite = RoomInvite::query()->where('token_hash', hash('sha256', $token))->firstOrFail();
         $userId = $request->user()->id;
+        abort_if($invite->room->bannedUsers()->whereKey($userId)->exists(), 403);
         if ($this->wasAcceptedByMember($invite, $userId)) {
             return to_route('rooms.show', $invite->room_id)->header('Referrer-Policy', 'no-referrer');
         }
@@ -92,10 +93,10 @@ class RoomInviteController extends Controller
     {
         $userId = $request->user()->id;
         $roomId = DB::transaction(function () use ($userId, $token) {
-            $invite = RoomInvite::query()
-                ->where('token_hash', hash('sha256', $token))
-                ->lockForUpdate()
-                ->firstOrFail();
+            $current = RoomInvite::query()->where('token_hash', hash('sha256', $token))->firstOrFail();
+            $room = Room::query()->whereKey($current->room_id)->lockForUpdate()->firstOrFail();
+            $invite = RoomInvite::query()->whereKey($current->id)->lockForUpdate()->firstOrFail();
+            abort_if($room->bannedUsers()->whereKey($userId)->exists(), 403);
 
             if ($this->wasAcceptedByMember($invite, $userId)) {
                 return $invite->room_id;
@@ -103,7 +104,7 @@ class RoomInviteController extends Controller
 
             abort_unless($invite->isAvailable(), 404);
 
-            $membership = $invite->room->memberships()->firstOrCreate(
+            $membership = $room->memberships()->firstOrCreate(
                 ['user_id' => $userId],
                 ['role' => RoomMembership::ROLE_PLAYER],
             );
@@ -113,7 +114,7 @@ class RoomInviteController extends Controller
             }
 
             return $invite->room_id;
-        });
+        }, 3);
 
         return to_route('rooms.show', $roomId)->header('Referrer-Policy', 'no-referrer');
     }

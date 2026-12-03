@@ -73,3 +73,9 @@ O chat começa com até 50 mensagens visíveis. A página anterior usa um cursor
 Sala e mapa compartilham um consumidor de eventos. O cursor pertence à mesa e à audiência. Eventos contíguos são aplicados no recebimento, e lacunas disparam replay HTTP em uma única requisição em andamento. A API preserva a sequência para eventos do mesmo instante. O mapa agrupa os campos que exigem reload enquanto uma visita Inertia está em andamento.
 
 O painel de ficha conserva o snapshot, a revisão confirmada e o rascunho local. A substituição do rascunho é integral quando ele está intacto. A sessão precisa reconciliar a revisão confirmada antes da próxima mutação. No conflito, preserva a edição local e exige nova decisão do usuário. Condições e concentração são carregadas em lote e filtradas antes da resposta. A audiência pública recebe a invalidação genérica da ficha. O compositor recebe a própria persona ativa em uma projeção de IDs e nomes autorizados.
+
+## Autoridade e regras no Ciclo 6
+
+- **Concentração.** A fila no JSON existente guarda a CD e o comando de cada dano. A resolução consome a primeira solicitação. O mestre pode intervir com registro privado das solicitações canceladas. A reversão de PV remove a solicitação correspondente. A projeção dos editores expõe quantidade e próxima CD.
+- **Audiência.** Eventos duráveis com conteúdo restrito acordam a projeção HTTP sem transportar o dado reservado no WebSocket. O servidor verifica a permissão atual e o vínculo das rolagens pessoais. O recibo confirma a rolagem restrita sem resultado.
+- **Sala e mapa.** O proprietário controla configurações, papéis e banimentos com revisão de mesa. O cliente reconcilia o acesso ao ver a invalidação ou reconectar. Coordenadas transitórias restritas ficam no cliente que arrasta. Depois de salvar, o movimento é projetado para os mestres autorizados. A névoa manual filtra entidades enquanto a imagem de fundo continua disponível para quem pode abrir o mapa.

@@ -3,7 +3,6 @@
 namespace App\Events;
 
 use Illuminate\Broadcasting\PresenceChannel;
-use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -25,7 +24,7 @@ class RoomObjectPreview implements ShouldBroadcastNow
             return [new PresenceChannel('rooms.'.$this->roomId)];
         }
 
-        return [new PrivateChannel('rooms.'.$this->roomId.'.masters')];
+        return [];
     }
 
     public function broadcastAs(): string
@@ -38,6 +37,6 @@ class RoomObjectPreview implements ShouldBroadcastNow
      */
     public function broadcastWith(): array
     {
-        return $this->payload;
+        return $this->audience === 'room' ? $this->payload : [];
     }
 }

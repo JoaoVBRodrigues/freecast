@@ -1,8 +1,11 @@
 # Estado do Freecast
 
-Referência de retomada em 2/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 5 partiu de `105bfdc`. [Relatório do Ciclo 5](audit/CYCLE_05_REPORT.md).
+Referência de retomada em 3/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 6 partiu de `23e81b8` e prioriza uma campanha jogável no beta privado. [Relatório do Ciclo 6](audit/CYCLE_06_REPORT.md).
 
 ## Mudanças desta rodada
+
+- **Ciclo 6.** A ficha D&D 2024 distingue os testes de concentração por dano e permite conjurar rituais preparados. O chat permite selecionar a audiência de rolagens. O proprietário da mesa pode alterar configurações, promover ou rebaixar co-mestres e revogar acesso. O editor de documentos inclui prévia, listas e tabelas.
+- **Operação do beta.** Use um checkout, banco e diretório privado exclusivos e confirme o preflight. O início externo depende de autorização específica. [Runbook](deployment/BETA_RUNBOOK.md) · [Checklist](deployment/BETA_CHECKLIST.md).
 
 - **SHEET-07/08 e COM-03.** Magias salvas podem gerar cartões de dano ou cura e iniciar concentração. O mestre escolhe o alvo, e o servidor calcula o efeito e o eventual teste de resistência. Fichas anteriores continuam usando a conjuração e os espaços já salvos.
 - **COM-01.** O mestre pode rolar a iniciativa de fichas elegíveis, ajustar a ordem de empate e voltar um turno no rastreador. A navegação anterior não restaura PV nem condições expiradas.
@@ -50,6 +53,6 @@ O comando de migration dispensa seed. A migração `2026_11_30_000100_add_campai
 
 ## Pendências
 
-O próximo recorte de mapas é o editor de paredes e portas. Efeitos sustentados, audiências configuráveis no compositor, tipos adicionais de macro, iluminação, visão individual e piloto externo entram nas fatias seguintes. [Relatório do Ciclo 5](audit/CYCLE_05_REPORT.md).
+O beta usa o mapa existente, incluindo névoa manual e importação DD2VTT. Paredes, portas, iluminação, visão individual e proteção seletiva dos pixels ficam para depois. Os bloqueadores atuais incluem recuperação funcional da campanha, roteiro integrado e validação externa em HTTPS/WSS. [Roteiro de aceitação](testing/BETA_ACCEPTANCE.md).
 
 [Matriz de requisitos](FEATURE_MATRIX.md) · [Roadmap](ROADMAP.md) · [Arquitetura](architecture/ARCHITECTURE.md) · [Relatório final](audit/FINAL_AUDIT.md).

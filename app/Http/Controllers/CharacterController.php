@@ -87,6 +87,7 @@ class CharacterController extends Controller
             'resource_cost' => ['sometimes', 'integer', 'between:1,1000000'],
             'spell_index' => ['required_if:action,cast-spell', 'integer', 'between:0,199'],
             'slot_level' => ['sometimes', 'nullable', 'integer', 'between:1,9'],
+            'ritual' => ['sometimes', 'prohibited_unless:action,cast-spell', 'boolean'],
             'override' => ['sometimes', 'boolean'],
             'condition_id' => ['required_if:action,update-condition,remove-condition', 'integer', 'min:1'],
             'condition_key' => ['required_if:action,apply-condition,update-condition', 'string', 'max:40'],

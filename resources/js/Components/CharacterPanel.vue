@@ -16,7 +16,7 @@ interface Character {
     assigned_user_id?: number | null; portrait_asset_id?: number | null; is_public?: boolean;
     is_npc?: boolean;
     conditions?: Array<{id:number; key:string; name:string; intensity:number; visibility:string}>;
-    concentration?: {id:number; source_name:string; spell_name?:string|null; status:string; visibility:string}|null;
+    concentration?: {id:number; source_name:string; spell_name?:string|null; status:string; visibility:string; pending_dc?:number|null; pending_count?:number}|null;
 }
 interface Participant { id: string; character_id: number; name: string; initiative: number }
 interface Combat { revision: number; active: boolean; round: number; active_id: string | null; participants: Participant[] }
@@ -208,7 +208,9 @@ async function applySheetCommand(data: Record<string, unknown>) {
             const dice = rolls.length ? ` Dados de vida rolados: ${rolls.join(', ')}.` : '';
             notice.value = `Descanso concluído. PV ${summary.hp_before} → ${summary.hp_after}. Dados recuperados: ${summary.hit_dice_restored}. Espaços recuperados: ${summary.spell_slots_restored}.${dice}`;
         } else if (data.action === 'spend-resource') notice.value = `${summary.resource_name}: ${summary.resource_before} → ${summary.resource_after}.`;
-        else if (data.action === 'cast-spell') notice.value = summary.slot_level ? `${summary.spell_name} conjurada com espaço de nível ${summary.slot_level}.` : `${summary.spell_name} conjurada.`;
+        else if (data.action === 'cast-spell') notice.value = summary.ritual
+            ? `${summary.spell_name} conjurada como ritual. Acrescente 10 minutos ao tempo normal.`
+            : summary.slot_level ? `${summary.spell_name} conjurada com espaço de nível ${summary.slot_level}.` : `${summary.spell_name} conjurada.`;
         else if (data.action === 'undo-health') notice.value = 'Alteração de PV revertida.';
         else if (data.action === 'apply-condition') notice.value = 'Condição aplicada.';
         else if (data.action === 'remove-condition') notice.value = 'Condição removida.';

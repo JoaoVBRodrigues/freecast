@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Room;
+use App\Models\RoomCharacterConcentration;
 use App\Models\User;
+use App\Services\DiceExpression;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -90,6 +92,54 @@ class SpellEffectsTest extends TestCase
         $replacement = $this->actingAs($player)->send($room, [...$cast, 'expected_revision' => $intervened->json('revision')])->assertOk();
         $this->assertNotSame($castId, $replacement->json('commandId'));
         $this->actingAs($master)->send($room, [...$apply, 'character_id' => $other])->assertConflict();
+    }
+
+    public function test_each_damage_queues_a_check_and_undo_keeps_earlier_checks(): void
+    {
+        [$master, $player, $observer, $room] = $this->table();
+        $this->actingAs($master);
+        $caster = $this->create($room, 'Tecelã', $player->id);
+        $start = $this->send($room, ['action' => 'start-concentration', 'character_id' => $caster, 'expected_revision' => 1, 'source_name' => 'Vigília'])->assertOk();
+
+        // A save from Cycle 5 still contributes its outstanding check.
+        RoomCharacterConcentration::query()->where('room_character_id', $caster)->firstOrFail()->update(['effects' => ['pending_dc' => 10]]);
+        $damage = ['action' => 'damage', 'character_id' => $caster, 'expected_revision' => $start->json('revision'), 'amount' => 32, 'idempotency_key' => (string) Str::uuid()];
+        $hit = $this->send($room, $damage)->assertOk();
+        $this->send($room, $damage)->assertOk()->assertJsonPath('replayed', true);
+        $newHit = $this->send($room, [...$damage, 'expected_revision' => $hit->json('revision'), 'amount' => 10, 'idempotency_key' => (string) Str::uuid()])->assertOk();
+        $this->getJson(route('characters.index', $room))->assertJsonPath('characters.0.concentration.pending_count', 3);
+        $undo = $this->send($room, ['action' => 'undo-health', 'character_id' => $caster, 'expected_revision' => $newHit->json('revision')])->assertOk();
+        $this->getJson(route('characters.index', $room))->assertJsonPath('characters.0.concentration.pending_count', 2)->assertJsonPath('characters.0.concentration.pending_dc', 10);
+        $this->actingAs($observer)->getJson(route('characters.index', $room))->assertJsonPath('characters.0.concentration.pending_count', 0)
+            ->assertJsonPath('characters.0.concentration.pending_dc', null)->assertJsonMissingPath('characters.0.concentration.effects.pending_checks');
+
+        $this->mock(DiceExpression::class)->shouldReceive('roll')->with('1d20+0')->times(2)->andReturn(['total' => 12, 'expression' => '1d20+0']);
+        $save = ['action' => 'concentration-save', 'character_id' => $caster, 'expected_revision' => $undo->json('revision'), 'concentration_dc' => 1, 'manual_adjustment' => 100, 'idempotency_key' => (string) Str::uuid()];
+        $first = $this->actingAs($player)->send($room, $save)->assertOk()->assertJsonPath('maintained', true);
+        $this->send($room, $save)->assertOk()->assertJsonPath('replayed', true);
+        $this->getJson(route('characters.index', $room))->assertJsonPath('characters.0.concentration.pending_count', 1)->assertJsonPath('characters.0.concentration.pending_dc', 16);
+        $this->send($room, [...$save, 'expected_revision' => $first->json('revision'), 'idempotency_key' => (string) Str::uuid()])->assertOk()->assertJsonPath('maintained', false);
+        $this->getJson(route('characters.index', $room))->assertJsonPath('characters.0.concentration.pending_count', 0)->assertJsonPath('characters.0.concentration.status', 'ended');
+    }
+
+    public function test_only_prepared_rituals_cast_without_consuming_a_slot(): void
+    {
+        [$master, $player, , $room] = $this->table();
+        $caster = $this->actingAs($master)->create($room, 'Tecelã', $player->id, [
+            ['name' => 'Sinal da alvorada', 'level' => 1, 'prepared' => true, 'ritual' => true],
+            ['name' => 'Rastro na areia', 'level' => 1, 'ritual' => true],
+            ['name' => 'Brasa', 'level' => 1, 'prepared' => true],
+        ]);
+        $request = ['action' => 'cast-spell', 'character_id' => $caster, 'expected_revision' => 1, 'spell_index' => 0, 'ritual' => true];
+        $this->actingAs($player);
+        foreach ([['slot_level' => 2], ['spell_index' => 1], ['spell_index' => 2]] as $invalid) {
+            $this->send($room, [...$request, ...$invalid])->assertUnprocessable()->assertJsonValidationErrors('ritual');
+        }
+        $request['idempotency_key'] = (string) Str::uuid();
+        $this->send($room, $request)->assertOk()->assertJsonPath('summary.ritual', true)
+            ->assertJsonPath('summary.additional_casting_minutes', 10)->assertJsonPath('summary.slot_spent', false);
+        $this->send($room, $request)->assertOk()->assertJsonPath('replayed', true);
+        $this->getJson(route('characters.index', $room))->assertJsonPath('characters.0.sheet_data.spell_slots.0.spent', 0);
     }
 
     private function table(): array

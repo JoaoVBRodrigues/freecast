@@ -1,5 +1,20 @@
 # Desempenho do backend
 
+## Ciclo 6 · Leituras e concorrência
+
+O benchmark em `freecast_test` passou com 38 asserções, um aquecimento e três amostras por caminho. Usou PHP 8.2.12 e PostgreSQL 17.11, com os serviços e o build encerrados.
+
+| Leitura | SQL | Bytes | p50 | p95 |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 | 18.657 | 37,35 ms | 38,48 ms |
+| 50 mensagens no meio do histórico | 4 | 18.632 | 37,41 ms | 44,49 ms |
+| Biblioteca com 1.000 imagens | 6 | 162.434 | 136,97 ms | 138,83 ms |
+| Cena com 100 tokens e 1.000 imagens | 11 | 194.380 | 282,83 ms | 434,22 ms |
+
+As contagens SQL repetiram as do Ciclo 5. O p95 ficou acima da repetição mais rápida do Ciclo 5 nos quatro caminhos. As amostras têm apenas três medições por caminho. O bundle principal terminou em 598,95 kB minificados e 194,95 kB com gzip. O chunk da mesa terminou em 42,83 kB minificados. Carga prolongada e latência externa seguem sem medição.
+
+O Chromium reaprovou a disputa de dois comandos de cura sobre a mesma revisão. Uma sessão recebeu `200` e a outra `409`. A ficha avançou uma única revisão e a alteração chegou ao observador. Em 12 segundos ociosos, as três sessões fizeram entre uma e duas chamadas de eventos e entre duas e três chamadas de personagens por sessão. [Evidências](../audit/CYCLE_06_REPORT.md).
+
 ## Ciclo 5 · Leituras sintéticas
 
 Em `freecast_test`, PHP 8.2.12 e PostgreSQL 17.11, o benchmark passou com 38 asserções. Usou um aquecimento e três amostras por caminho. A biblioteca atual tem suporte a vínculos. Esta massa mede 1.000 imagens e nenhum vínculo.

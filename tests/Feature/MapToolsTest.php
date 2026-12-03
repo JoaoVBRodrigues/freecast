@@ -78,7 +78,7 @@ class MapToolsTest extends TestCase
         $this->actingAs($player)->postJson(route('maps.objects.preview',[$room,$map,$token]),['x'=>64,'y'=>64,'revision'=>1])->assertForbidden();
         Event::fake([\App\Events\RoomObjectPreview::class]);
         $this->actingAs($owner)->postJson(route('maps.objects.preview',[$room,$map,$token]),['x'=>64,'y'=>64,'revision'=>1])->assertOk();
-        Event::assertDispatched(\App\Events\RoomObjectPreview::class,fn($e)=>$e->audience==='masters');
+        Event::assertNotDispatched(\App\Events\RoomObjectPreview::class);
         $this->command($owner,$room,$map,['action'=>'fog','mode'=>'reveal','rect'=>['x'=>64,'y'=>64,'width'=>64,'height'=>64]])->assertOk();
         $this->actingAs($player)->getJson(route('characters.index',$room))->assertJsonPath('characters.0.name','SEGREDO-NEVOA')->assertJsonCount(1,'combat.participants');
         $this->actingAs($player)->patchJson(route('maps.objects.update',[$room,$map,$token]),[...$move,'expected_revision'=>1])->assertForbidden(); // destination covered
@@ -92,6 +92,8 @@ class MapToolsTest extends TestCase
         $this->command($owner,$room,$map,['action'=>'fog','mode'=>'reveal','rect'=>['x'=>799,'y'=>0,'width'=>2,'height'=>1]])->assertUnprocessable();
         $this->command($owner,$room,$map,['action'=>'fog','mode'=>'disable'])->assertOk();
         $this->assertTrue(app(RoomCharacterData::class)->visible($room,$player,$character));
+        $this->actingAs($owner)->postJson(route('maps.objects.preview',[$room,$map,$token]),['x'=>64,'y'=>64,'revision'=>1])->assertOk();
+        Event::assertDispatched(\App\Events\RoomObjectPreview::class,fn($e)=>$e->audience==='room');
     }
 
     public function test_conservative_drawing_mask_scale_bounds_and_legacy_events(): void

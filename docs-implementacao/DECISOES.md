@@ -1,5 +1,11 @@
 # Decisões de implementação
 
+## Ciclo 6 · Concentração, audiência e operação
+
+- A fila de concentração usa o estado JSON existente. Cada solicitação se vincula ao comando de dano, e a revisão e o recibo da ficha governam a resolução e reversão.
+- Eventos restritos são recuperados pela projeção HTTP autorizada. A configuração de papéis reavalia a permissão das abas abertas.
+- O beta tem banco, credenciais, storage e configuração próprios. O mapa conserva ferramentas existentes e metadados DD2VTT, com visão dinâmica no pós-beta.
+
 ## Ciclo 5 · Efeitos, referências e grupos
 
 - O efeito de uma magia fica na ficha salva e segue uma estrutura versionada. A aplicação pelo mestre usa os serviços de dados, PV e revisão já empregados pelo combate.

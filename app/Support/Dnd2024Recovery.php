@@ -209,6 +209,10 @@ final class Dnd2024Recovery
         }
         $level = (int) $spell['level'];
         $slot = isset($input['slot_level']) ? (int) $input['slot_level'] : null;
+        $ritual = (bool) ($input['ritual'] ?? false);
+        if ($ritual && ($level < 1 || ! ($spell['ritual'] ?? false) || ! ($spell['prepared'] ?? false) || $slot !== null)) {
+            self::invalid('ritual', 'O ritual exige uma magia preparada com a marca Ritual e dispensa espaço.');
+        }
         if ($level === 0 && $slot !== null) {
             self::invalid('slot_level', 'Um truque não consome espaço de magia.');
         }
@@ -218,7 +222,7 @@ final class Dnd2024Recovery
             }
             if ($slot !== null) {
                 self::spendSlot($sheet, $level, $slot);
-            } elseif (! $override) {
+            } elseif (! $override && ! $ritual) {
                 self::invalid('slot_level', 'Selecione um espaço de magia.');
             }
         }
@@ -229,6 +233,7 @@ final class Dnd2024Recovery
             'spell_level' => $level,
             'slot_level' => $slot,
             'slot_spent' => $slot !== null,
+            ...($ritual ? ['ritual' => true, 'additional_casting_minutes' => 10] : []),
         ];
     }
 

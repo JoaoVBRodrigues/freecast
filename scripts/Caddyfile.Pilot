@@ -14,6 +14,11 @@
 
 	@pilot_host host {$PILOT_HOST}
 	handle @pilot_host {
+		@publish path /apps /apps/*
+		handle @publish {
+			respond "Not found" 404
+		}
+
 		@reverb path /app/*
 		handle @reverb {
 			reverse_proxy 127.0.0.1:8082

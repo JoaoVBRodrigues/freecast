@@ -8,7 +8,7 @@ const props = defineProps<{
     busy: boolean;
     canManage: boolean;
     conditions?: Array<{id:number; key:string; name:string; intensity:number; visibility:string}>;
-    concentration?: {id:number; source_name:string; spell_name?:string|null; status:string; visibility:string; pending_dc?:number|null}|null;
+    concentration?: {id:number; source_name:string; spell_name?:string|null; status:string; visibility:string; pending_dc?:number|null; pending_count?:number}|null;
 }>();
 const emit = defineEmits<{ command: [data: Record<string, unknown>] }>();
 const kind = ref('skill');
@@ -131,7 +131,7 @@ const nativeConditions = [
                 </div>
                 <p v-if="props.concentration?.status === 'active'">Concentrando em <strong>{{ props.concentration.source_name }}</strong><span v-if="props.concentration.spell_name"> ({{ props.concentration.spell_name }})</span>.</p>
                 <div v-if="props.concentration?.status === 'active'" class="rule-fields">
-                    <p v-if="props.concentration.pending_dc" role="status">Dano recebido. Teste de concentração pendente com CD {{ props.concentration.pending_dc }}.</p>
+                    <p v-if="props.concentration.pending_dc" role="status">Testes pendentes: {{ props.concentration.pending_count ?? 1 }}. Próximo teste de concentração com CD {{ props.concentration.pending_dc }}.</p>
                     <label v-else>CD do teste de concentração <input v-model.number="concentrationDc" type="number" min="1" max="100" /></label>
                     <button type="button" :disabled="busy" @click="emit('command', { action: 'concentration-save', concentration_dc: props.concentration.pending_dc ?? concentrationDc })">Solicitar teste de concentração</button>
                     <template v-if="props.canManage">

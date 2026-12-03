@@ -1,8 +1,20 @@
 param(
-    [switch]$UseTestDatabase
+    [switch]$UseTestDatabase,
+    [switch]$PreflightOnly,
+    [switch]$AllowPublicTunnel,
+    [string[]]$AllowedEmail = @()
 )
 
 $ErrorActionPreference = 'Stop'
+if ([bool]$PreflightOnly -eq [bool]$AllowPublicTunnel) {
+    throw 'Choose -PreflightOnly for local checks or -AllowPublicTunnel after approving public access to the isolated beta.'
+}
+if ($AllowPublicTunnel -and ($AllowedEmail.Count -eq 0 -or @($AllowedEmail | Where-Object { $_ -notmatch '^[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$' }).Count -gt 0)) {
+    throw 'Provide the individual email addresses allowed to open the pilot. Domains and wildcards are not accepted.'
+}
+if ($UseTestDatabase -and $AllowPublicTunnel) {
+    throw 'The shared validation database is available only for local preflight checks.'
+}
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $stateRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Freecast\pilot'
@@ -11,7 +23,6 @@ $logsRoot = Join-Path $stateRoot 'logs'
 $apacheRoot = Join-Path $stateRoot 'apache'
 $stateFile = Join-Path $stateRoot 'processes.json'
 $configCachePath = Join-Path $projectRoot 'bootstrap\cache\config.php'
-$configCacheBackup = Join-Path $stateRoot 'config-cache.before-pilot.php'
 $caddyFile = Join-Path $PSScriptRoot 'Caddyfile.Pilot'
 $publicRoot = Join-Path $projectRoot 'public'
 $phpPath = 'C:\xampp\php\php.exe'
@@ -19,18 +30,8 @@ $apachePath = 'C:\xampp\apache\bin\httpd.exe'
 $apacheServerRoot = 'C:\xampp\apache'
 $phpRoot = 'C:\xampp\php'
 $portMap = @(8000, 8082, 8091)
-$environmentNames = @(
-    'APP_KEY', 'APP_ENV', 'APP_DEBUG', 'APP_URL', 'SESSION_COOKIE', 'SESSION_DOMAIN',
-    'SESSION_SECURE_COOKIE', 'SESSION_SAME_SITE', 'SESSION_HTTP_ONLY', 'DB_CONNECTION',
-    'DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD',
-    'DB_URL', 'SESSION_CONNECTION', 'DB_CACHE_CONNECTION', 'DB_CACHE_LOCK_CONNECTION',
-    'DB_QUEUE_CONNECTION',
-    'BROADCAST_CONNECTION', 'QUEUE_CONNECTION', 'REVERB_HOST', 'REVERB_PORT',
-    'REVERB_SCHEME', 'REVERB_SERVER_HOST', 'REVERB_SERVER_PORT',
-    'REVERB_ALLOWED_ORIGINS', 'REVERB_APP_ID', 'REVERB_APP_KEY', 'REVERB_APP_SECRET',
-    'VITE_REVERB_APP_KEY', 'VITE_REVERB_HOST',
-    'VITE_REVERB_PORT', 'VITE_REVERB_SCHEME', 'PILOT_HOST', 'PATH'
-)
+$expectedDatabase = if ($UseTestDatabase) { 'freecast_test' } else { 'freecast_beta' }
+$expectedDatabasePort = if ($UseTestDatabase) { '5434' } else { '5436' }
 $originalEnvironment = @{}
 $changedEnvironment = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -48,6 +49,26 @@ function Set-PilotEnvironment {
 function Restore-PilotEnvironment {
     foreach ($name in $changedEnvironment) {
         [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')
+    }
+}
+
+function Set-PilotHostname {
+    param([string]$HostName)
+
+    Set-PilotEnvironment -Name 'APP_URL' -Value "https://$HostName"
+    Set-PilotEnvironment -Name 'REVERB_ALLOWED_ORIGINS' -Value $HostName
+    Set-PilotEnvironment -Name 'VITE_REVERB_HOST' -Value $HostName
+    Set-PilotEnvironment -Name 'PILOT_HOST' -Value $HostName
+}
+
+function Assert-PilotPreflight {
+    $preflightArguments = @('artisan', 'pilot:preflight')
+    if ($UseTestDatabase) {
+        $preflightArguments += '--test-database'
+    }
+    & $phpPath @preflightArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Pilot preflight failed. Application services and the tunnel may not start.'
     }
 }
 
@@ -122,6 +143,7 @@ function Get-VerifiedTools {
     New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
     $cloudflaredPath = Join-Path $toolsRoot 'cloudflared.exe'
     $caddyPath = Join-Path $toolsRoot 'caddy.exe'
+    $caddyFingerprint = Join-Path $toolsRoot 'caddy.exe.sha256'
     $headers = @{ 'User-Agent' = 'FreecastPilotSetup' }
 
     if (-not (Test-Path -LiteralPath $cloudflaredPath)) {
@@ -178,11 +200,19 @@ function Get-VerifiedTools {
         }
 
         Expand-Archive -LiteralPath $archivePath -DestinationPath $toolsRoot -Force
+        if (-not (Test-Path -LiteralPath $caddyPath -PathType Leaf)) {
+            throw 'The verified Caddy archive is missing its executable.'
+        }
+        (Get-FileHash -LiteralPath $caddyPath -Algorithm SHA256).Hash | Set-Content -LiteralPath $caddyFingerprint -Encoding ASCII
         Remove-Item -LiteralPath $archivePath, $checksumPath -Force
     }
 
-    if (-not (Test-Path -LiteralPath $caddyPath)) {
-        throw 'The verified Caddy executable is missing.'
+    if (-not (Test-Path -LiteralPath $caddyFingerprint -PathType Leaf)) {
+        throw 'Cached Caddy has no verified fingerprint. Move the existing caddy.exe outside the pilot tools folder and retry provisioning.'
+    }
+    $expectedExecutableHash = (Get-Content -LiteralPath $caddyFingerprint -Raw).Trim()
+    if ($expectedExecutableHash -notmatch '^[A-Fa-f0-9]{64}$' -or (Get-FileHash -LiteralPath $caddyPath -Algorithm SHA256).Hash -ne $expectedExecutableHash) {
+        throw 'Cached Caddy differs from the executable extracted from the verified release.'
     }
 
     $cloudflaredVersion = (& $cloudflaredPath --version 2>&1 | Select-Object -First 1)
@@ -250,6 +280,9 @@ LoadModule mime_module "$modulesRoot/mod_mime.so"
 LoadModule rewrite_module "$modulesRoot/mod_rewrite.so"
 LoadModule php_module "$phpRootForward/php8apache2_4.dll"
 PHPIniDir "$phpRootForward"
+php_value upload_max_filesize 29M
+php_value post_max_size 32M
+php_value memory_limit 512M
 <FilesMatch "\.php$">
     SetHandler application/x-httpd-php
 </FilesMatch>
@@ -312,103 +345,38 @@ function Wait-ForTunnelHostname {
     throw "No trycloudflare.com hostname appeared within 90 seconds. See $stdout and $stderr."
 }
 
-if (Test-Path -LiteralPath $stateFile) {
+if (-not $PreflightOnly -and (Test-Path -LiteralPath $stateFile)) {
     throw "Pilot state already exists at $stateFile. Run scripts\Stop-Pilot.ps1 and inspect its result before starting another instance."
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot '.env'))) {
     throw 'The project .env file is required and was not found.'
 }
+$database = if ($UseTestDatabase) { 'freecast_test' } else { Get-DotEnvValue -Name 'DB_DATABASE' }
+$dbPort = Get-DotEnvValue -Name 'DB_PORT'
+$dbHost = Get-DotEnvValue -Name 'DB_HOST'
+if ($database -ne $expectedDatabase -or $dbPort -ne $expectedDatabasePort -or $dbHost -ne '127.0.0.1') {
+    throw "Choose the isolated checkout with $expectedDatabase at 127.0.0.1:$expectedDatabasePort."
+}
+
 if (-not (Test-Path -LiteralPath $phpPath) -or -not (Test-Path -LiteralPath $apachePath)) {
     throw 'This Windows host requires the existing XAMPP PHP CLI and Apache installation at C:\xampp.'
 }
 if (Test-Path -LiteralPath (Join-Path $publicRoot 'hot')) {
     throw 'public\hot exists. Stop the Vite development server and remove its hot marker before starting the public pilot.'
 }
-
-New-Item -ItemType Directory -Path $stateRoot, $logsRoot, $apacheRoot -Force | Out-Null
-foreach ($port in $portMap) {
-    Assert-FreeLoopbackPort -Port $port
+if (Test-Path -LiteralPath $configCachePath) {
+    throw 'Clear the configuration cache in the isolated beta checkout before preflight.'
 }
 
-$manifest = [ordered]@{
-    schemaVersion = 1
-    projectRoot = $projectRoot
-    startedAtUtc = [DateTime]::UtcNow.ToString('o')
-    publicUrl = $null
-    database = $null
-    testDatabase = [bool]$UseTestDatabase
-    configCacheWasPresent = Test-Path -LiteralPath $configCachePath
-    configCacheBackup = $null
-    processes = @()
-}
-Save-PilotState
+$stateCreated = $false
 
 try {
     # Preserve and restore the process-only GD configuration, including on failure.
     Set-PilotEnvironment -Name 'PHP_INI_SCAN_DIR' -Value ([string]$env:PHP_INI_SCAN_DIR)
     Set-PilotEnvironment -Name 'PHP_PATH' -Value ([string]$env:PHP_PATH)
     . (Join-Path $PSScriptRoot 'Use-FreecastPhp.ps1') -PhpExecutable $phpPath
-    $tools = Get-VerifiedTools
-
-    & docker compose up -d postgres
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not start the PostgreSQL service for this project.'
-    }
-    $containerId = (& docker compose ps -q postgres).Trim()
-    if (-not $containerId) {
-        throw 'The project PostgreSQL container was not found after starting its Compose service.'
-    }
-    $dbPort = (& docker compose port postgres 5432).Trim()
-    if ($LASTEXITCODE -ne 0 -or $dbPort -ne '127.0.0.1:5434') {
-        throw "PostgreSQL must remain bound to 127.0.0.1:5434 (reported: $dbPort)."
-    }
-    $health = ''
-    $dbDeadline = [DateTime]::UtcNow.AddSeconds(90)
-    while ([DateTime]::UtcNow -lt $dbDeadline) {
-        $health = (& docker inspect --format '{{.State.Health.Status}}' $containerId).Trim()
-        if ($health -eq 'healthy') {
-            break
-        }
-        Start-Sleep -Seconds 2
-    }
-    if ($health -ne 'healthy') {
-        throw 'The Freecast PostgreSQL container did not become healthy.'
-    }
-
-    $cloudflaredProcess = Add-PilotProcess `
-        -Role 'cloudflared' `
-        -FilePath $tools.Cloudflared `
-        -Arguments @('tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:8091') `
-        -WorkingDirectory $stateRoot `
-        -StdoutPath (Join-Path $logsRoot 'cloudflared.stdout.log') `
-        -StderrPath (Join-Path $logsRoot 'cloudflared.stderr.log') `
-        -CommandMarker 'tunnel --no-autoupdate --url'
-
-    $tunnelHost = Wait-ForTunnelHostname -TunnelProcess $cloudflaredProcess
-    $publicUrl = "https://$tunnelHost"
-    $manifest.publicUrl = $publicUrl
-    Save-PilotState
-
-    Set-PilotEnvironment -Name 'PILOT_HOST' -Value $tunnelHost
-    $caddyOutput = Join-Path $logsRoot 'caddy.stdout.log'
-    $caddyError = Join-Path $logsRoot 'caddy.stderr.log'
-    & $tools.Caddy validate --config $caddyFile --adapter caddyfile
-    if ($LASTEXITCODE -ne 0) {
-        throw "Caddy rejected the pilot configuration. See $caddyError."
-    }
-    $null = Add-PilotProcess `
-        -Role 'caddy' `
-        -FilePath $tools.Caddy `
-        -Arguments @('run', '--config', "`"$caddyFile`"", '--adapter', 'caddyfile') `
-        -WorkingDirectory $projectRoot `
-        -StdoutPath $caddyOutput `
-        -StderrPath $caddyError `
-        -CommandMarker 'Caddyfile.Pilot'
-
     $appKey = Get-DotEnvValue -Name 'APP_KEY'
-    $dbHost = Get-DotEnvValue -Name 'DB_HOST'
-    $dbPort = Get-DotEnvValue -Name 'DB_PORT'
     $dbUsername = Get-DotEnvValue -Name 'DB_USERNAME'
     $dbPassword = Get-DotEnvValue -Name 'DB_PASSWORD'
     $reverbAppId = Get-DotEnvValue -Name 'REVERB_APP_ID'
@@ -429,12 +397,14 @@ try {
     Set-PilotEnvironment -Name 'APP_KEY' -Value $appKey
     Set-PilotEnvironment -Name 'APP_ENV' -Value 'production'
     Set-PilotEnvironment -Name 'APP_DEBUG' -Value 'false'
-    Set-PilotEnvironment -Name 'APP_URL' -Value $publicUrl
+    Set-PilotHostname -HostName 'beta.invalid'
     Set-PilotEnvironment -Name 'SESSION_COOKIE' -Value 'freecast_pilot_session'
     Set-PilotEnvironment -Name 'SESSION_DOMAIN' -Value 'null'
     Set-PilotEnvironment -Name 'SESSION_SECURE_COOKIE' -Value 'true'
     Set-PilotEnvironment -Name 'SESSION_SAME_SITE' -Value 'lax'
     Set-PilotEnvironment -Name 'SESSION_HTTP_ONLY' -Value 'true'
+    Set-PilotEnvironment -Name 'SESSION_DRIVER' -Value 'database'
+    Set-PilotEnvironment -Name 'CACHE_STORE' -Value 'database'
     Set-PilotEnvironment -Name 'DB_CONNECTION' -Value 'pgsql'
     Set-PilotEnvironment -Name 'DB_HOST' -Value $dbHost
     Set-PilotEnvironment -Name 'DB_PORT' -Value $dbPort
@@ -455,43 +425,79 @@ try {
     Set-PilotEnvironment -Name 'REVERB_APP_SECRET' -Value $reverbSecret
     Set-PilotEnvironment -Name 'REVERB_SERVER_HOST' -Value '127.0.0.1'
     Set-PilotEnvironment -Name 'REVERB_SERVER_PORT' -Value '8082'
-    Set-PilotEnvironment -Name 'REVERB_ALLOWED_ORIGINS' -Value $tunnelHost
     Set-PilotEnvironment -Name 'VITE_REVERB_APP_KEY' -Value $reverbPublicKey
-    Set-PilotEnvironment -Name 'VITE_REVERB_HOST' -Value $tunnelHost
     Set-PilotEnvironment -Name 'VITE_REVERB_PORT' -Value '443'
     Set-PilotEnvironment -Name 'VITE_REVERB_SCHEME' -Value 'https'
 
+    Set-PilotEnvironment -Name 'DB_DATABASE' -Value $database
     if ($UseTestDatabase) {
-        Set-PilotEnvironment -Name 'DB_DATABASE' -Value 'freecast_test'
         Set-PilotEnvironment -Name 'FREECAST_TEST_RUNTIME' -Value '1'
         Set-PilotEnvironment -Name 'FREECAST_PRIVATE_ROOT' -Value (Join-Path $projectRoot 'storage/app/testing/browser-4a-private')
     } else {
-        Set-PilotEnvironment -Name 'DB_DATABASE' -Value (Get-DotEnvValue -Name 'DB_DATABASE')
-    }
-
-    if ($manifest.configCacheWasPresent) {
-        Copy-Item -LiteralPath $configCachePath -Destination $configCacheBackup
-        $manifest.configCacheBackup = $configCacheBackup
-        Save-PilotState
+        Set-PilotEnvironment -Name 'FREECAST_TEST_RUNTIME' -Value '0'
+        Set-PilotEnvironment -Name 'FREECAST_PRIVATE_ROOT' -Value (Join-Path $projectRoot 'storage/app/beta-private')
     }
 
     Push-Location $projectRoot
     try {
-        & $phpPath artisan config:clear
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Laravel configuration cache could not be cleared for the runtime overrides.'
+        Get-Command npm.cmd, curl.exe -ErrorAction Stop | Out-Null
+        Assert-PilotPreflight
+        if ($PreflightOnly) {
+            Write-Host 'Local preflight complete. No application service or tunnel was started.'
+            return
         }
 
-        $preflightArguments = @('artisan', 'pilot:preflight')
-        if ($UseTestDatabase) {
-            $preflightArguments += '--test-database'
+        $composeArgs = @('compose', '--project-directory', $projectRoot, '-f', (Join-Path $projectRoot 'compose.yaml'), '--project-name', 'freecast-beta')
+        $binding = & docker @composeArgs port postgres 5432
+        if ($LASTEXITCODE -ne 0 -or "$binding".Trim() -ne '127.0.0.1:5436') {
+            throw 'Start the isolated freecast-beta Compose service bound to 127.0.0.1:5436 first.'
         }
-        & $phpPath @preflightArguments
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Pilot preflight failed. The public tunnel will not be started further.'
+        foreach ($port in $portMap) {
+            Assert-FreeLoopbackPort -Port $port
+        }
+        New-Item -ItemType Directory -Path $stateRoot, $logsRoot, $apacheRoot -Force | Out-Null
+        $manifest = [ordered]@{
+            schemaVersion = 1
+            projectRoot = $projectRoot
+            startedAtUtc = [DateTime]::UtcNow.ToString('o')
+            publicUrl = $null
+            database = $database
+            testDatabase = $false
+            configCacheWasPresent = $false
+            configCacheBackup = $null
+            processes = @()
+        }
+        Save-PilotState
+        $stateCreated = $true
+
+        $tools = Get-VerifiedTools
+        $tunnelHelp = & $tools.Cloudflared tunnel --help | Out-String
+        if ($LASTEXITCODE -ne 0 -or $tunnelHelp -notmatch '--allowed-mail\b') {
+            throw 'The installed cloudflared must support email-restricted Quick Tunnels.'
+        }
+        $tunnelArguments = @('tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:8091')
+        foreach ($address in ($AllowedEmail | Sort-Object -Unique)) {
+            $tunnelArguments += @('--allowed-mail', $address)
         }
 
-        & npm.cmd run build
+        $tunnel = @{
+            Role = 'cloudflared'
+            FilePath = $tools.Cloudflared
+            Arguments = $tunnelArguments
+            WorkingDirectory = $stateRoot
+            StdoutPath = Join-Path $logsRoot 'cloudflared.stdout.log'
+            StderrPath = Join-Path $logsRoot 'cloudflared.stderr.log'
+            CommandMarker = 'tunnel --no-autoupdate --url'
+        }
+        $cloudflaredProcess = Add-PilotProcess @tunnel
+        $tunnelHost = Wait-ForTunnelHostname -TunnelProcess $cloudflaredProcess
+        $publicUrl = "https://$tunnelHost"
+        $manifest.publicUrl = $publicUrl
+        Save-PilotState
+        Set-PilotHostname -HostName $tunnelHost
+        Assert-PilotPreflight
+
+        & npm.cmd run build -- --configLoader runner
         if ($LASTEXITCODE -ne 0) {
             throw 'Production Vite build failed.'
         }
@@ -529,10 +535,25 @@ try {
             -CommandMarker $service.Marker
     }
 
+    $caddy = @{
+        Role = 'caddy'
+        FilePath = $tools.Caddy
+        Arguments = @('run', '--config', ('"' + $caddyFile + '"'), '--adapter', 'caddyfile')
+        WorkingDirectory = $projectRoot
+        StdoutPath = Join-Path $logsRoot 'caddy.stdout.log'
+        StderrPath = Join-Path $logsRoot 'caddy.stderr.log'
+        CommandMarker = 'Caddyfile.Pilot'
+    }
+    & $tools.Caddy validate --config $caddyFile --adapter caddyfile
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Caddy rejected the pilot configuration.'
+    }
+    $null = Add-PilotProcess @caddy
+
     $ready = $false
     $readyDeadline = [DateTime]::UtcNow.AddSeconds(60)
     while ([DateTime]::UtcNow -lt $readyDeadline) {
-        $response = & curl.exe --silent --show-error --output NUL --write-out '%{http_code}' "$publicUrl/login" 2>$null
+        $response = & curl.exe --silent --show-error --noproxy '*' --max-time 4 --output NUL --write-out '%{http_code}' --header "Host: $tunnelHost" 'http://127.0.0.1:8091/up' 2>$null
         if ($LASTEXITCODE -eq 0 -and "$response".Trim() -eq '200') {
             $ready = $true
             break
@@ -540,17 +561,16 @@ try {
         Start-Sleep -Seconds 2
     }
     if (-not $ready) {
-        throw "The public login endpoint did not return HTTP 200. Review logs under $logsRoot."
+        throw "The local health endpoint did not return HTTP 200 through the proxy. Review logs under $logsRoot."
     }
 
     Save-PilotState
-    Write-Host "Freecast pilot is ready: $publicUrl"
-    Write-Host "Share this temporary link only with your friends. Do not share test credentials."
+    Write-Host "Local health check passed. Validate the pilot URL in an authorized browser: $publicUrl"
     Write-Host "Caddy proxy: 127.0.0.1:8091; Laravel: 127.0.0.1:8000; Reverb: 127.0.0.1:8082."
     Write-Host "Processes and logs: $stateRoot"
 } catch {
     $startupError = $_
-    if (Test-Path -LiteralPath $stateFile) {
+    if ($stateCreated -and (Test-Path -LiteralPath $stateFile)) {
         & (Join-Path $PSScriptRoot 'Stop-Pilot.ps1') -SkipLocalBuild
     }
     throw $startupError

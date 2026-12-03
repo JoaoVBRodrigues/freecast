@@ -6,6 +6,7 @@ import WorkspaceDialog from '@/Components/WorkspaceDialog.vue';
 import { damageTypes } from '@/characterSheet';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useRoomEventRecovery, type RoomSyncEnvelope } from '@/composables/useRoomEventRecovery';
+import { isRoomAccessEvent, useRoomAccessReconciliation } from '@/composables/useRoomAccessReconciliation';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import {
@@ -25,7 +26,7 @@ import {
     X,
     Trash2,
 } from '@lucide/vue';
-import { nextTick, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { echo, useEcho, useEchoPresence } from '@laravel/echo-vue';
 
 interface RoomMember {
@@ -33,6 +34,15 @@ interface RoomMember {
     name: string;
     role: 'owner' | 'master' | 'player';
 }
+
+const rollAudiences = {
+    room: 'Toda a mesa',
+    self: 'Somente autor',
+    author_masters: 'Autor e mestres',
+    masters: 'Somente mestres',
+    recipient: 'Destinatário e autor',
+} as const;
+type RollAudience = keyof typeof rollAudiences;
 
 interface RoomMessage {
     id: number;
@@ -45,6 +55,7 @@ interface RoomMessage {
     spell_name?: string;
     spell_level?: number;
     slot_level?: number | null;
+    ritual?: boolean;
     duration?: string;
     save_dc?: number | null;
     effect?: { type: 'damage' | 'heal'; dice: string; damage_type?: keyof typeof damageTypes; concentration: boolean };
@@ -54,6 +65,7 @@ interface RoomMessage {
     assets?: Array<{ id: number; name: string; url: string }>;
     created_at: string;
     expression?: string;
+    roll_audience?: RollAudience;
     character_name?: string;
     purpose?: string;
     sheet_modifier?: number;
@@ -116,6 +128,10 @@ const messageList = ref<RoomMessage[]>([...props.messages]);
 const macroList = ref<Macro[]>([...props.macros]);
 const messageBody = ref('');
 const messageType = ref<'public' | 'narration' | 'private' | 'action' | 'thought'>('public');
+const composingRoll = computed(() => messageType.value === 'public' && /^\/r(?:\s|$)/.test(messageBody.value.trim()));
+const rollAudience = ref<RollAudience>('room');
+const rollRecipientId = ref<number | null>(null);
+const rollNotice = ref('');
 const personaSnapshot = ref(props.persona);
 const personaCharacterId = ref(props.persona.active_persona_id);
 const messageEditor = ref<HTMLTextAreaElement | null>(null);
@@ -243,6 +259,7 @@ function wrapMessageSelection(marker: string): void {
 
 function applyEvent(event: RoomSyncEnvelope): void {
     const payload = event.payload;
+    if (isRoomAccessEvent(event.type)) void reconcileRoomAccess();
     if (event.type === 'private-chat.changed') privateChatVersion.value++;
     if (event.type === 'characters.changed' || event.type.startsWith('map.')) {
         characterVersion.value++;
@@ -275,7 +292,16 @@ function applyEvent(event: RoomSyncEnvelope): void {
     }
 }
 
+const reconcileRoomAccess = useRoomAccessReconciliation(props.room.id, () => props.can_manage, ({ room, members }) => {
+    const current = new Map(props.members.map(member => [member.id, member]));
+    if (room.title !== props.room.title || room.system !== props.room.system || room.description !== props.room.description ||
+        members.length !== current.size || members.some(member => member.role !== current.get(member.id)?.role || member.name !== current.get(member.id)?.name)) {
+        router.reload({ only: ['room', 'members'] });
+    }
+});
+
 const { receive: receiveEvent, recover: recoverEvents } = useRoomEventRecovery(props.room.id, applyEvent, (error) => {
+    if (axios.isAxiosError(error) && error.response?.status === 403) void reconcileRoomAccess();
     console.error('Não foi possível recuperar os eventos da mesa.', error);
 });
 
@@ -298,11 +324,12 @@ presence.channel()
 
 useEcho<RoomSyncEnvelope>(`users.${props.user_id}`, '.room.state.changed', receiveEvent, [], 'private');
 if (props.can_manage) {
-    useEcho<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveEvent, [], 'private');
+    useEchoPresence<RoomSyncEnvelope>(`rooms.${props.room.id}.masters`, '.room.state.changed', receiveEvent);
 }
 
 const stopObservingConnection = echo().connector.onConnectionChange((status) => {
     if (status === 'connected') {
+        void reconcileRoomAccess();
         characterVersion.value++;
         privateChatConnectionVersion.value++;
         refreshPersonasWithoutPanel();
@@ -325,9 +352,11 @@ const togglePanel = (key: string) => {
 
 async function sendMessage(): Promise<void> {
     const body = messageBody.value.trim();
-    if (!body) return;
+    const rolling = composingRoll.value;
+    const audience = rollAudience.value;
+    if (!body || (rolling && audience === 'recipient' && !rollRecipientId.value)) return;
     const idempotencyKey = crypto.randomUUID();
-    const optimistic: RoomMessage | null = body.startsWith('/r')
+    const optimistic: RoomMessage | null = rolling
         ? null
         : {
             id: -Date.now(),
@@ -347,13 +376,16 @@ async function sendMessage(): Promise<void> {
         };
     if (optimistic) upsertMessage(optimistic);
     messageError.value = '';
+    rollNotice.value = '';
     try {
         const response = await axios.post(`/mesas/${props.room.id}/mensagens`, {
             body,
             message_type: messageType.value,
             recipient_user_id: messageType.value === 'private' ? recipientId.value : null,
-            persona_character_id: personaCharacterId.value,
-            asset_ids: selectedAssetIds.value,
+            persona_character_id: rolling ? null : personaCharacterId.value,
+            asset_ids: rolling ? [] : selectedAssetIds.value,
+            ...(rolling ? { roll_audience: audience } : {}),
+            ...(rolling && audience === 'recipient' ? { roll_recipient_user_id: rollRecipientId.value } : {}),
             idempotency_key: idempotencyKey,
         }, { headers: { Accept: 'application/json' } });
         if (optimistic) {
@@ -367,6 +399,7 @@ async function sendMessage(): Promise<void> {
         }
         messageBody.value = '';
         selectedAssetIds.value = [];
+        if (rolling && audience === 'masters') rollNotice.value = 'Rolagem enviada aos mestres.';
     } catch (error) {
         if (optimistic) messageList.value = messageList.value.filter((message) => !message.pending || message.command_id !== idempotencyKey);
         messageError.value = 'Não foi possível enviar. Verifique o destinatário, os anexos e a conexão.';
@@ -710,6 +743,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <time>{{ timestamp(item.created_at) }}</time>
                                 </header>
                                 <template v-if="item.message_type === 'roll'">
+                                    <small v-if="item.roll_audience">{{ rollAudiences[item.roll_audience] }}</small>
                                     <p v-if="item.character_name"><strong>{{ item.character_name }} · {{ item.purpose }}<template v-if="item.weapon_name"> · {{ item.weapon_name }}</template></strong></p>
                                     <p><strong>/r {{ item.expression }} = {{ item.total }}</strong></p>
                                     <small v-if="item.sheet_modifier !== undefined">Ficha {{ item.sheet_modifier >= 0 ? '+' : '' }}{{ item.sheet_modifier }}<template v-if="item.manual_adjustment"> · Ajuste manual {{ item.manual_adjustment >= 0 ? '+' : '' }}{{ item.manual_adjustment }}</template></small>
@@ -723,7 +757,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                 </template>
                                 <template v-else-if="item.message_type === 'spell' && item.effect">
                                     <p><strong>{{ item.character_name }} conjurou {{ item.spell_name }}</strong></p>
-                                    <small>{{ item.slot_level ? `Espaço de nível ${item.slot_level}` : (item.spell_level ? 'Sem consumo de espaço' : 'Truque') }} · {{ item.effect.type === 'heal' ? 'Cura' : item.effect.damage_type ? damageTypes[item.effect.damage_type] : 'Dano' }} {{ item.effect.dice }}<template v-if="item.save_dc"> · CD {{ item.save_dc }}</template><template v-if="item.effect.concentration"> · Concentração</template><template v-if="item.duration"> · {{ item.duration }}</template></small>
+                                    <small>{{ item.ritual ? 'Ritual (+10 min)' : item.slot_level ? `Espaço de nível ${item.slot_level}` : (item.spell_level ? 'Sem consumo de espaço' : 'Truque') }} · {{ item.effect.type === 'heal' ? 'Cura' : item.effect.damage_type ? damageTypes[item.effect.damage_type] : 'Dano' }} {{ item.effect.dice }}<template v-if="item.save_dc"> · CD {{ item.save_dc }}</template><template v-if="item.effect.concentration"> · Concentração</template><template v-if="item.duration"> · {{ item.duration }}</template></small>
                                     <button v-if="can_manage" type="button" :disabled="damageBusy" @click="openDamage(item)">Aplicar efeito da magia</button>
                                 </template>
                                 <p v-else v-html="formatMessageBody(item.body)"></p>
@@ -747,7 +781,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <option value="private">Privada</option>
                                 </select>
                             </label>
-                            <label v-if="personaSnapshot.characters.length">
+                            <label v-if="personaSnapshot.characters.length && !composingRoll">
                                 <span class="sr-only">Interpretar personagem ou NPC</span>
                                 <select v-model.number="personaCharacterId" aria-label="Interpretar personagem ou NPC">
                                     <option :value="null">Sem persona</option>
@@ -763,7 +797,20 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                     <option v-for="member in members.filter((item) => item.id !== user_id)" :key="member.id" :value="member.id">{{ member.name }}</option>
                                 </select>
                             </label>
-                            <label v-if="library_assets.length" class="chat-asset-select">
+                            <label v-if="composingRoll">
+                                <span class="sr-only">Audiência da rolagem</span>
+                                <select v-model="rollAudience" aria-label="Audiência da rolagem" @change="rollRecipientId = null">
+                                    <option v-for="(label, audience) in rollAudiences" :key="audience" :value="audience">{{ label }}</option>
+                                </select>
+                            </label>
+                            <label v-if="composingRoll && rollAudience === 'recipient'">
+                                <span class="sr-only">Destinatário da rolagem</span>
+                                <select v-model.number="rollRecipientId" aria-label="Destinatário da rolagem" required>
+                                    <option :value="null" disabled>Escolher participante</option>
+                                    <option v-for="member in members.filter((item) => item.id !== user_id)" :key="member.id" :value="member.id">{{ member.name }}</option>
+                                </select>
+                            </label>
+                            <label v-if="library_assets.length && !composingRoll" class="chat-asset-select">
                                 <span class="sr-only">Anexar imagem da biblioteca</span>
                                 <select v-model="selectedAssetIds" multiple aria-label="Anexar imagens da biblioteca">
                                     <option v-for="asset in library_assets" :key="asset.id" :value="asset.id">{{ asset.name }}</option>
@@ -787,11 +834,12 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                                 <span class="toolbar-divider"></span>
                                 <button type="button" aria-label="Inserir rolagem" @click="messageType = 'public'; messageBody = messageBody.trim() ? `${messageBody}\n/r 1d20` : '/r 1d20'"><Dices :size="15" /></button>
                             </div>
-                            <button class="send-message" type="submit" aria-label="Enviar mensagem" :disabled="!messageBody.trim() || (messageType === 'private' && !recipientId)">
+                            <button class="send-message" type="submit" aria-label="Enviar mensagem" :disabled="!messageBody.trim() || (messageType === 'private' && !recipientId) || (composingRoll && rollAudience === 'recipient' && !rollRecipientId)">
                                 <Send :size="14" />
                             </button>
                         </div>
                         <p v-if="messageError" class="field-error" role="alert">{{ messageError }}</p>
+                        <p v-if="rollNotice" role="status">{{ rollNotice }}</p>
                         <p v-if="damageNotice" role="status">{{ damageNotice }}</p>
                     </form>
                 </section>
@@ -805,7 +853,7 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
                         <span class="participant-avatar avatar-master">{{ member.name.slice(0, 1) }}</span>
                         <div class="participant-details">
                             <strong>{{ member.name }}</strong>
-                            <span class="participant-role"><Shield :size="10" /> {{ member.role === 'owner' ? 'Proprietário · Mestre' : 'Mestre' }}</span>
+                            <span class="participant-role"><Shield :size="10" /> {{ member.role === 'owner' ? 'Proprietário · Mestre' : 'Co-mestre' }}</span>
                             <small>{{ onlineMembers.includes(member.id) ? 'Conectado agora' : 'Membro cadastrado' }}</small>
                         </div>
                     </article>
@@ -823,6 +871,9 @@ const timestamp = (value: string) => new Date(value).toLocaleTimeString('pt-BR',
 
                     <Link v-if="can_manage" class="invite-player" :href="`/mesas/${room.id}/convites`">
                         <Users :size="13" /> Convidar jogadores
+                    </Link>
+                    <Link v-if="room.is_owner" class="invite-player" :href="`/mesas/${room.id}/configuracoes`">
+                        <Settings :size="13" /> Configurações da mesa
                     </Link>
                     <div class="participant-note"><LockKeyhole :size="11" /> Apenas participantes veem esta mesa.</div>
                 </aside>

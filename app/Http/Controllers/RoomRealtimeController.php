@@ -49,6 +49,7 @@ class RoomRealtimeController extends Controller
         $result = [];
         $next = [];
         $hasMore = false;
+        $membershipId = null;
         foreach ($audiences as $cursorKey => $audience) {
             $cursor = (int) data_get($validated, 'after.'.$cursorKey, 0);
             $query = $room->events()
@@ -59,7 +60,16 @@ class RoomRealtimeController extends Controller
             $hasMore = $hasMore || $batch->count() > 200;
             $visible = $batch->take(200);
             foreach ($visible as $event) {
-                $result[] = RoomStateChanged::projectPayload($audience, $event->payload);
+                $payload = RoomStateChanged::projectPayload($audience, $event->payload);
+                if ($payload['type'] === 'dice.rolled' && isset($payload['payload']['roll_membership_id'])) {
+                    // A new join does not grant access to personal rolls from the previous membership.
+                    $membershipId ??= (int) $room->memberships()->where('user_id', $request->user()->id)->value('id');
+                    if ((int) $payload['payload']['roll_membership_id'] !== $membershipId) {
+                        continue;
+                    }
+                    unset($payload['payload']['roll_membership_id']);
+                }
+                $result[] = $payload;
             }
             $next[$cursorKey] = $visible->last()?->sequence ?? $cursor;
         }
@@ -125,6 +135,8 @@ class RoomRealtimeController extends Controller
             'message_type' => ['sometimes', Rule::in(['public', 'narration', 'private', 'action', 'thought'])],
             'persona_character_id' => ['sometimes', 'nullable', 'integer'],
             'recipient_user_id' => ['required_if:message_type,private', 'nullable', 'integer', 'exists:users,id'],
+            'roll_audience' => ['sometimes', Rule::in(['room', 'self', 'author_masters', 'masters', 'recipient'])],
+            'roll_recipient_user_id' => ['required_if:roll_audience,recipient', 'prohibited_unless:roll_audience,recipient', 'integer', 'min:1'],
             'asset_ids' => ['sometimes', 'array', 'max:4'],
             'asset_ids.*' => ['integer', 'distinct', 'exists:room_assets,id'],
             'idempotency_key' => ['required', 'string', 'min:16', 'max:128'],
@@ -136,6 +148,10 @@ class RoomRealtimeController extends Controller
         }
 
         $type = $data['message_type'] ?? 'public';
+        $rollCommand = $type === 'public' && str_starts_with($body, '/r');
+        if (isset($data['roll_audience']) && ! $rollCommand) {
+            throw ValidationException::withMessages(['roll_audience' => 'Escolha a audiência em uma rolagem com /r.']);
+        }
         $recipientId = $data['recipient_user_id'] ?? null;
         $assets = $this->authorizedAssets($room, $data['asset_ids'] ?? [], $request->user());
         $personaId = $data['persona_character_id'] ?? null;
@@ -178,36 +194,12 @@ class RoomRealtimeController extends Controller
             'persona_name' => $personaName,
         ];
 
-        if ($type === 'public' && str_starts_with($body, '/r')) {
+        if ($rollCommand) {
             if (! preg_match('/^\/r\s+(.+)$/i', $body, $match)) {
                 throw ValidationException::withMessages(['body' => 'Use /r seguido de uma expressão de dados válida.']);
             }
 
-            return response()->json($sync->execute(
-                $room,
-                $request->user(),
-                'dice-roll',
-                $data['idempotency_key'],
-                ['expression' => $match[1]],
-                function (string $commandId) use ($room, $request, $match, $dice, $sync, $data) {
-                    $roll = $dice->roll($match[1]);
-                    $record = DiceRoll::query()->create([
-                        'room_id' => $room->id,
-                        'user_id' => $request->user()->id,
-                        'command_id' => $commandId,
-                        'roll_index' => 0,
-                        ...$roll,
-                    ]);
-                    $event = $sync->record($room, 'room', 'dice.rolled', (string) $record->id, 1, $commandId, $data['idempotency_key'], [
-                        'id' => $record->id,
-                        'author' => $request->user()->name,
-                        ...$roll,
-                        'created_at' => $record->created_at->toIso8601String(),
-                    ]);
-
-                    return ['rollId' => $record->id, 'sequence' => $event->sequence, 'result' => $roll];
-                },
-            ));
+            return $this->storeChatRoll($room, $request->user(), $dice, $sync, $match[1], $data);
         }
 
         if ($type === 'public' && ! str_starts_with($body, '/')) {
@@ -455,18 +447,102 @@ class RoomRealtimeController extends Controller
         $audience = $map->fog_enabled || ! $object->visible || ! $object->layer->visible || $object->layer->is_master_only || $object->asset->is_master_only || $object->asset->folder?->is_master_only
             ? 'masters'
             : 'room';
-        event(new RoomObjectPreview($room->id, $audience, [
-            'roomId' => $room->id,
-            'mapId' => $map->id,
-            'objectId' => $object->id,
-            'x' => (float) $data['x'],
-            'y' => (float) $data['y'],
-            'revision' => $object->revision,
-            'userId' => $request->user()->id,
-        ]));
+        if ($audience === 'room') {
+            event(new RoomObjectPreview($room->id, $audience, [
+                'roomId' => $room->id,
+                'mapId' => $map->id,
+                'objectId' => $object->id,
+                'x' => (float) $data['x'],
+                'y' => (float) $data['y'],
+                'revision' => $object->revision,
+                'userId' => $request->user()->id,
+            ]));
+        }
 
         return response()->json(['accepted' => true]);
         });
+    }
+
+    private function storeChatRoll(Room $room, User $actor, DiceExpression $dice, RoomSyncService $sync, string $expression, array $data): JsonResponse
+    {
+        $audience = $data['roll_audience'] ?? 'room';
+        $recipientId = isset($data['roll_recipient_user_id']) ? (int) $data['roll_recipient_user_id'] : null;
+        $input = ['expression' => $expression];
+        if ($audience !== 'room') {
+            if (! empty($data['asset_ids'])) {
+                throw ValidationException::withMessages(['asset_ids' => 'Envie os anexos em uma mensagem separada.']);
+            }
+            $input['audience'] = $audience;
+            $input['recipient_user_id'] = $recipientId;
+        }
+
+        $receipt = $sync->execute(
+            $room,
+            $actor,
+            'dice-roll',
+            $data['idempotency_key'],
+            $input,
+            function (string $commandId) use ($room, $actor, $dice, $sync, $expression, $audience, $recipientId, $data) {
+                $streams = $this->chatRollStreams($room, $actor, $audience, $recipientId);
+                $roll = $dice->roll($expression);
+                $record = DiceRoll::query()->create([
+                    'room_id' => $room->id,
+                    'user_id' => $actor->id,
+                    'command_id' => $commandId,
+                    'roll_index' => 0,
+                    ...$roll,
+                ]);
+                $payload = [
+                    'id' => $record->id,
+                    'author' => $actor->name,
+                    ...$roll,
+                    'created_at' => $record->created_at->toIso8601String(),
+                ];
+                $sequence = null;
+                foreach ($streams as $stream => $membershipId) {
+                    $event = $sync->record($room, $stream, 'dice.rolled', (string) $record->id, 1, $commandId, $data['idempotency_key'], [
+                        ...$payload,
+                        ...($audience === 'room' ? [] : ['roll_audience' => $audience]),
+                        ...($membershipId === null ? [] : ['roll_membership_id' => $membershipId]),
+                    ]);
+                    $sequence = $event->sequence;
+                }
+
+                return $audience !== 'room'
+                    ? ['accepted' => true]
+                    : ['rollId' => $record->id, 'sequence' => $sequence, 'result' => $roll];
+            },
+        );
+
+        return response()->json($audience === 'room' ? $receipt : [
+            'accepted' => true, 'commandId' => $receipt['commandId'], 'replayed' => $receipt['replayed'],
+        ]);
+    }
+
+    private function chatRollStreams(Room $room, User $actor, string $audience, ?int $recipientId): array
+    {
+        if ($audience === 'room') {
+            return ['room' => null];
+        }
+        if ($audience === 'masters') {
+            return ['masters' => null];
+        }
+
+        $authorMembershipId = $room->memberships()->where('user_id', $actor->id)->sharedLock()->value('id');
+        abort_unless($authorMembershipId, 403);
+        $streams = ['user:'.$actor->id => $authorMembershipId];
+        if ($audience === 'author_masters') {
+            $streams['masters'] = null;
+        }
+        if ($audience === 'recipient') {
+            $recipientMembershipId = $room->memberships()->where('user_id', $recipientId)->sharedLock()->value('id');
+            if ($recipientId === $actor->id || ! $recipientMembershipId) {
+                throw ValidationException::withMessages(['roll_recipient_user_id' => 'Selecione outra pessoa da mesa.']);
+            }
+            $streams['user:'.$recipientId] = $recipientMembershipId;
+        }
+
+        return $streams;
     }
 
     private function executeMacroRequest(

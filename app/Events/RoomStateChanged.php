@@ -24,7 +24,7 @@ class RoomStateChanged implements ShouldBroadcastNow
 
         return match ($scope) {
             'room' => [new PresenceChannel('rooms.'.$roomId)],
-            'masters' => [new PrivateChannel('rooms.'.$roomId.'.masters')],
+            'masters' => [new PresenceChannel('rooms.'.$roomId.'.masters')],
             'user' => [new PrivateChannel('users.'.$id)],
             default => [],
         };
@@ -40,7 +40,29 @@ class RoomStateChanged implements ShouldBroadcastNow
      */
     public function broadcastWith(): array
     {
-        return self::projectPayload($this->audience, $this->payload);
+        if ($this->payload['type'] === 'dice.rolled' && isset($this->payload['payload']['roll_audience'])) {
+            // Membership or role may be revoked after commit while the socket is still subscribed.
+            return [
+                ...$this->payload,
+                'type' => 'dice.changed',
+                'entityId' => null,
+                'entityRevision' => null,
+                'payload' => [],
+            ];
+        }
+
+        $projected = self::projectPayload($this->audience, $this->payload);
+        if ($this->audience !== 'room' && ($projected['payload'] || $projected['entityId'] !== null || $projected['entityRevision'] !== null)) {
+            return [
+                ...$projected,
+                'type' => 'room.restricted.changed',
+                'entityId' => null,
+                'entityRevision' => null,
+                'payload' => [],
+            ];
+        }
+
+        return $projected;
     }
 
     public static function projectPayload(string $audience, array $payload): array

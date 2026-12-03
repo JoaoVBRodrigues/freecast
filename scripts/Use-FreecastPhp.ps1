@@ -15,7 +15,24 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0 -or -not $freecastScanOutput) { throw 'PHP scan directory resolution failed.' }
     $freecastScanRoot = ($freecastScanOutput | Select-Object -Last 1).Trim()
     if ($freecastScanRoot -match '[^\x00-\x7F]') { throw 'PHP scan directory needs an ASCII-compatible path.' }
-    Set-Content -LiteralPath (Join-Path $freecastScanRoot 'freecast-gd.ini') -Encoding ASCII -Value ('extension="' + $freecastGdDll.Replace('\','/') + '"')
+    $freecastGdIni = Join-Path $freecastScanRoot 'freecast-gd.ini'
+    $freecastGdConfig = 'extension="' + $freecastGdDll.Replace('\','/') + '"'
+    $freecastGdMutex = [System.Threading.Mutex]::new($false, 'Local\Freecast.PhpGdConfiguration')
+    $freecastGdLocked = $false
+    try {
+        try { $freecastGdLocked = $freecastGdMutex.WaitOne(10000) }
+        catch [System.Threading.AbandonedMutexException] { $freecastGdLocked = $true }
+        if (-not $freecastGdLocked) { throw 'Timed out preparing the Freecast PHP decoder configuration.' }
+        $existingGdConfig = if (Test-Path -LiteralPath $freecastGdIni -PathType Leaf) {
+            ([string] (Get-Content -LiteralPath $freecastGdIni -Raw)).Trim()
+        }
+        if ($existingGdConfig -cne $freecastGdConfig) {
+            Set-Content -LiteralPath $freecastGdIni -Encoding ASCII -Value $freecastGdConfig
+        }
+    } finally {
+        if ($freecastGdLocked) { $freecastGdMutex.ReleaseMutex() }
+        $freecastGdMutex.Dispose()
+    }
     $env:PHP_INI_SCAN_DIR = if ($env:PHP_INI_SCAN_DIR) { $env:PHP_INI_SCAN_DIR + ';' + $freecastScanRoot } else { $freecastScanRoot }
 }
 & $PhpExecutable (Join-Path $PSScriptRoot 'check-image-runtime.php')

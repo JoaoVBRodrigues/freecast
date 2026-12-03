@@ -1,5 +1,7 @@
 # Freecast
 
+O beta privado usa banco, armazenamento e configuração próprios. Consulte o [runbook do beta](docs/deployment/BETA_RUNBOOK.md) e o [relatório do Ciclo 6](docs/audit/CYCLE_06_REPORT.md) para o estado da validação e o fluxo de convites.
+
 > Revisão por vídeo (20/10/2026): [resultados e limites](docs-implementacao/paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi aplicada em `freecast`, após autorização e backup verificado, para permitir a revisão manual da ficha. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY nesta preparação. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
 Mesa virtual independente para jogar RPG com amigos: mesas, biblioteca privada, mapas, conversa em tempo real, dados/macros simples, personagens/PV, combate, régua, desenhos, névoa manual e importação limitada de `.dd2vtt`.

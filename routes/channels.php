@@ -26,12 +26,14 @@ Broadcast::channel('rooms.{roomId}', function ($user, int $roomId): array|false 
     ];
 });
 
-Broadcast::channel('rooms.{roomId}.masters', function ($user, int $roomId): bool {
-    return RoomMembership::query()
+Broadcast::channel('rooms.{roomId}.masters', function ($user, int $roomId): array|false {
+    $allowed = RoomMembership::query()
         ->where('room_id', $roomId)
         ->where('user_id', $user->id)
         ->whereIn('role', [RoomMembership::ROLE_OWNER, RoomMembership::ROLE_MASTER])
         ->exists();
+
+    return $allowed ? ['id' => $user->id] : false;
 });
 
 Broadcast::channel('users.{userId}', function ($user, int $userId): bool {

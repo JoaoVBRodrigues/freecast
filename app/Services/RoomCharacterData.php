@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Room;
 use App\Models\RoomCharacter;
 use App\Models\RoomCharacterCondition;
+use App\Models\RoomCharacterConcentration;
 use App\Models\RoomCombat;
 use App\Models\RoomMapObject;
 use App\Models\User;
@@ -87,6 +88,7 @@ class RoomCharacterData
                 'revision' => $condition->revision,
             ]);
         $concentration = $character->concentration;
+        $checks = $editable && $concentration?->status === 'active' ? $concentration->pendingChecks() : [];
         $showConcentrationSource = $editable || ! isset($concentration?->effects['spell_cast_id']);
         $data['conditions'] = $conditions;
         $data['concentration'] = $concentration && $concentration->room_id === $room->id && ($manager || $concentration->visibility === 'public')
@@ -94,8 +96,9 @@ class RoomCharacterData
                 'id' => $concentration->id, 'source_name' => $showConcentrationSource ? $concentration->source_name : 'Concentração',
                 'spell_name' => $showConcentrationSource ? $concentration->spell_name : null, 'status' => $concentration->status,
                 'started_round' => $concentration->started_round, 'visibility' => $concentration->visibility,
-                'effects' => array_diff_key($concentration->effects ?? [], ['spell_cast_id' => true, 'spell_cast_closed' => true, 'pending_dc' => true]),
-                'pending_dc' => $editable && $concentration->status === 'active' ? ($concentration->effects['pending_dc'] ?? null) : null,
+                'effects' => array_diff_key($concentration->effects ?? [], RoomCharacterConcentration::INTERNAL_EFFECT_KEYS),
+                'pending_dc' => $checks[0]['dc'] ?? null,
+                'pending_count' => count($checks),
                 'revision' => $concentration->revision,
             ]
             : null;

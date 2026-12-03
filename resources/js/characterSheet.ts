@@ -11,7 +11,7 @@ export interface SpellEffect {
     concentration?: boolean;
     save_ability?: Ability;
 }
-export interface Spell { name: string; level: number; prepared: boolean; casting_time: string; range: string; components: string; duration: string; attack: string; save: string; damage: string; description: string; effect?: SpellEffect }
+export interface Spell { name: string; level: number; prepared: boolean; ritual?: boolean; casting_time: string; range: string; components: string; duration: string; attack: string; save: string; damage: string; description: string; effect?: SpellEffect }
 export const emptySpell = (level = 0): Spell => ({ name:'',level,prepared:false,casting_time:'',range:'',components:'',duration:'',attack:'',save:'',damage:'',description:'' });
 export const emptyEquipment = () => ({ name:'', weight:0, properties:'', range:'', attack:'', damage:'', type:'', ammunition:0, quantity:0 });
 export const emptyDefense = () => ({ name:'', weight:0, type:'', active:false, armor_class:0, disadvantage:false, properties:'' });

@@ -13,13 +13,23 @@ const records = ref<LibraryProjection>();
 const search = ref('');
 const currentId = ref<number>();
 const current = ref<LibraryDocument>();
-const draft = ref<{ title: string; body: string; folder_id: number | null; private_scope: boolean; revision?: number }>();
+interface DocumentDraft { title: string; body: string; folder_id: number | null; private_scope: boolean; revision?: number }
+const draft = ref<DocumentDraft>();
+const draftBase = ref<DocumentDraft>();
+const previewOpen = ref(false);
+const previewId = `document-preview-${props.roomId}`;
 const recipients = ref<number[]>();
 const folderDraft = ref<LibraryFolder>();
 const error = ref('');
 const status = ref('');
 const loading = ref(true);
 const busy = ref(false);
+const draftChanged = computed(() => {
+    const original = draftBase.value;
+    const next = draft.value;
+    return Boolean(original && next && (original.title !== next.title || original.body !== next.body
+        || original.folder_id !== next.folder_id || original.private_scope !== next.private_scope));
+});
 type SourceKind = 'map' | 'character';
 interface ReferenceSources { maps: Array<{ id: number; title: string }>; characters: Array<{ id: number; name: string; is_npc: boolean }> }
 interface ReferenceDraft { id?: number; revision?: number; kind: SourceKind; target_id: number | null; label: string | null; folder_id: number | null; private_scope: boolean; sort_order: number }
@@ -97,6 +107,8 @@ function closeDocument() {
     currentId.value = undefined;
     current.value = undefined;
     draft.value = undefined;
+    draftBase.value = undefined;
+    previewOpen.value = false;
     recipients.value = undefined;
 }
 
@@ -158,8 +170,15 @@ async function command<T = { document_id: number }>(method: 'post' | 'patch' | '
 
 function newDocument() {
     closeDocument();
-    draft.value = { title: '', body: '', folder_id: selected.value?.id ?? null, private_scope: false };
+    beginDraft({ title: '', body: '', folder_id: selected.value?.id ?? null, private_scope: false });
+}
+
+function beginDraft(document: DocumentDraft) {
+    draft.value = document;
+    draftBase.value = { ...document };
+    previewOpen.value = false;
     error.value = '';
+    status.value = '';
 }
 
 async function saveDocument() {
@@ -168,6 +187,8 @@ async function saveDocument() {
     const result = await command(id ? 'patch' : 'post', `${base}/documentos${id ? '/' + id : ''}`, draft.value);
     if (!result) return;
     draft.value = undefined;
+    draftBase.value = undefined;
+    previewOpen.value = false;
     status.value = 'Documento salvo.';
     await openDocument(result.document_id);
 }
@@ -343,7 +364,7 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
         </header>
         <label>Buscar na biblioteca <input v-model="search" type="search" maxlength="120" /></label>
         <p v-if="loading" role="status">Carregando documentos…</p>
-        <p v-if="status" role="status">{{ status }}</p>
+        <p v-if="status && currentId === undefined && !draft" role="status">{{ status }}</p>
         <p v-if="error && !draft && !folderDraft && !current && !referenceDraft && referenceId === undefined" role="alert">{{ error }}</p>
         <ul v-if="documents.length">
             <li v-for="document in documents" :key="document.id">
@@ -377,19 +398,27 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
         </section>
         <WorkspaceDialog :open="Boolean(currentId !== undefined || draft)" :title="draft ? (currentId ? 'Editar documento' : 'Novo documento') : current?.title ?? 'Documento'" wide @close="closeDocument">
             <p v-if="error" role="alert">{{ error }}</p>
+            <p v-if="status" role="status">{{ status }}</p>
             <form v-if="draft" class="document-form" @submit.prevent="saveDocument">
                 <label>Título do documento<input v-model="draft.title" maxlength="120" required /></label>
                 <label>Pasta do documento<select v-model="draft.folder_id"><option :value="null">Raiz</option><option v-for="folder in records?.folders" :key="folder.id" :value="folder.id">{{ libraryFolderPath(folder, folderMap) }}</option></select></label>
                 <label><input v-model="draft.private_scope" type="checkbox" /> Somente mestre</label>
-                <label>Conteúdo do documento<textarea v-model="draft.body" rows="12" maxlength="30000" /></label>
-                <small>Use **negrito**, # títulos, [nome](URL) e ![descrição](URL da imagem na biblioteca).</small>
-                <button type="submit" class="button-primary" :disabled="busy">Salvar documento</button>
+                <label>Conteúdo do documento<textarea v-model="draft.body" rows="12" maxlength="30000" :aria-describedby="`${previewId}-help`" /></label>
+                <small :id="`${previewId}-help`">Use # para títulos, **negrito**, *itálico* e - para listas. Nas tabelas, separe colunas com | e o cabeçalho com uma linha como | --- | --- |. Use [nome](URL) para links e ![descrição](URL) para imagens da biblioteca.</small>
+                <div class="document-actions">
+                    <button type="button" class="button-secondary button-small" :aria-controls="previewId" :aria-expanded="previewOpen" @click="previewOpen = !previewOpen">{{ previewOpen ? 'Ocultar prévia' : 'Mostrar prévia' }}</button>
+                    <button type="submit" class="button-primary" :disabled="busy">Salvar documento</button>
+                    <small role="status">{{ busy ? 'Salvando documento…' : draftChanged ? 'Alterações ainda não salvas.' : '' }}</small>
+                </div>
+                <section v-show="previewOpen" :id="previewId" class="document-preview" aria-label="Prévia do documento">
+                    <LibraryDocumentContent v-if="previewOpen" :body="draft.body" :assets="assets" />
+                </section>
             </form>
             <template v-else-if="current">
                 <p v-if="current.author_name"><small>{{ current.author_name }} · {{ new Date(current.updated_at).toLocaleDateString('pt-BR') }}</small></p>
                 <LibraryDocumentContent :body="current.body" :assets="assets" />
                 <div v-if="records?.can_manage" class="document-actions">
-                    <button type="button" class="button-secondary button-small" @click="draft = { ...current, folder_id: current.folder_id }">Editar documento</button>
+                    <button type="button" class="button-secondary button-small" @click="beginDraft({ ...current, folder_id: current.folder_id })">Editar documento</button>
                     <button type="button" class="button-secondary button-small" @click="recipients = [...(current.shared_with ?? [])]">Compartilhar handout</button>
                     <button type="button" class="button-secondary button-small danger-text" :disabled="busy" @click="removeDocument">Excluir documento</button>
                 </div>
@@ -473,6 +502,8 @@ const emit = defineEmits<{ 'folders-changed': [] }>();
 .document-form, .document-form label:not(:has([type="checkbox"])) { display: grid; gap: 7px; }
 .document-form fieldset label { display: block; }
 .document-form textarea { min-height: 12rem; resize: vertical; }
+.document-form .document-actions { margin-block: 4px; }
+.document-preview { min-width: 0; padding: 12px; border: 1px solid #676067; border-radius: 3px; }
 .document-form input:not([type="checkbox"]), .document-form textarea, .document-form select, input[type="search"] { width: 100%; max-width: 100%; padding: 6px; background: #232123; border: 1px solid #676067; border-radius: 3px; color: #eee; }
 .campaign-documents input[type="search"] { width: min(100%, 360px); }
 .library-references { border-block-start: 1px solid #494449; padding-block-start: 12px; margin-block-start: 14px; }

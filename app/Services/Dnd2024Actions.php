@@ -71,7 +71,7 @@ class Dnd2024Actions
         $sheet['identity']['temp_hp'] = $after['temporary'];
         $character->update(['sheet_data' => $sheet, 'hp_current' => $after['hp'], 'revision' => $character->revision + 1]);
         if (in_array($action, ['damage', 'apply-roll-damage'], true) || ($spell['action'] ?? null) === 'damage') {
-            $concentrationChange = $this->spells->afterDamage($room, $character, $after['adjusted']);
+            $concentrationChange = $this->spells->afterDamage($room, $character, $after['adjusted'], $commandId);
         }
         $this->record($room, $actor, $character, 'characters.health.changed', $commandId, $key, [
             'action' => $action, 'amount' => $amount, 'damage_type' => $type, 'damage_parts' => $parts,

@@ -175,11 +175,12 @@ class CharacterConditionActions
             Gate::forUser($actor)->authorize('manage', $room);
         }
         if ($action === 'end-concentration') {
+            $cancelled = $concentration?->pendingChecks() ?? [];
             if ($concentration) {
-                $concentration->update(['status' => 'ended', 'revision' => $concentration->revision + 1]);
+                $concentration->update(['status' => 'ended', 'effects' => $concentration->effectsWithChecks([]), 'revision' => $concentration->revision + 1]);
             }
             $character->increment('revision');
-            $this->recordConcentration($room, $actor, $character, 'characters.concentration.ended', $commandId, $key, []);
+            $this->recordConcentration($room, $actor, $character, 'characters.concentration.ended', $commandId, $key, ['cancelled_checks' => $cancelled]);
 
             return ['characterId' => $character->id, 'revision' => $character->revision];
         }
@@ -187,8 +188,8 @@ class CharacterConditionActions
         if ($action === 'concentration-intervene') {
             abort_unless($concentration, 404);
             $status = $input['intervention'] === 'maintain' ? 'active' : 'ended';
-            $effects = $concentration->effects ?? [];
-            unset($effects['pending_dc']);
+            $cancelled = $concentration->pendingChecks();
+            $effects = $concentration->effectsWithChecks([]);
             if ($status === 'active' && $concentration->status !== 'active') {
                 if (isset($effects['spell_cast_id'])) {
                     $effects['spell_cast_closed'] = true;
@@ -196,7 +197,7 @@ class CharacterConditionActions
             }
             $concentration->update(['status' => $status, 'effects' => $effects, 'revision' => $concentration->revision + 1]);
             $character->increment('revision');
-            $this->recordConcentration($room, $actor, $character, 'characters.concentration.intervened', $commandId, $key, ['status' => $status]);
+            $this->recordConcentration($room, $actor, $character, 'characters.concentration.intervened', $commandId, $key, ['status' => $status, 'cancelled_checks' => $cancelled]);
 
             return ['characterId' => $character->id, 'revision' => $character->revision, 'status' => $status];
         }
@@ -205,10 +206,10 @@ class CharacterConditionActions
             abort_unless($concentration?->status === 'active', 404);
             $sheet = $character->sheet_data ?: [];
             abort_unless(($sheet['template'] ?? null) === Dnd2024::TEMPLATE, 422, 'Escolha uma ficha D&D 2024.');
-            $effects = $concentration->effects ?? [];
-            $pendingDc = $effects['pending_dc'] ?? null;
+            $checks = $concentration->pendingChecks();
+            $check = array_shift($checks);
+            $pendingDc = $check['dc'] ?? null;
             $dc = (int) ($pendingDc ?? $input['concentration_dc'] ?? 10);
-            unset($effects['pending_dc']);
             abort_if($dc < 1 || $dc > 100, 422);
             $derived = Dnd2024::derive($sheet);
             $bonus = (int) ($derived['saves']['constitution'] ?? 0);
@@ -218,12 +219,13 @@ class CharacterConditionActions
             $maintained = $result['total'] >= $dc;
             $concentration->update([
                 'status' => $maintained ? 'active' : 'ended',
-                'effects' => $effects,
+                'effects' => $concentration->effectsWithChecks($maintained ? $checks : []),
                 'revision' => $concentration->revision + 1,
             ]);
             $character->increment('revision');
             $this->recordConcentration($room, $actor, $character, 'characters.concentration.saved', $commandId, $key, [
                 'dc' => $dc, 'expression' => $expression, 'result' => $result, 'maintained' => $maintained,
+                'check' => $check, 'cancelled_checks' => $maintained ? [] : $checks,
             ]);
 
             return ['characterId' => $character->id, 'revision' => $character->revision, 'maintained' => $maintained, 'result' => $result];
@@ -237,6 +239,7 @@ class CharacterConditionActions
             ? ($input['visibility'] ?? 'public')
             : 'public';
         abort_unless(in_array($visibility, ['public', 'masters'], true), 422);
+        $cancelled = $concentration?->pendingChecks() ?? [];
         $concentration = RoomCharacterConcentration::query()->updateOrCreate(
             ['room_character_id' => $character->id],
             [
@@ -247,7 +250,7 @@ class CharacterConditionActions
                 'started_round' => $round,
                 'visibility' => $visibility,
                 'effects' => $spellCastId === null
-                    ? array_diff_key($input['effects'] ?? [], ['spell_cast_id' => true, 'spell_cast_closed' => true, 'pending_dc' => true])
+                    ? array_diff_key($input['effects'] ?? [], RoomCharacterConcentration::INTERNAL_EFFECT_KEYS)
                     : ['spell_cast_id' => $spellCastId],
                 'revision' => $concentration ? $concentration->revision + 1 : 1,
             ],
@@ -258,6 +261,7 @@ class CharacterConditionActions
             'source_name' => $concentration->source_name,
             'spell_name' => $concentration->spell_name,
             'visibility' => $concentration->visibility,
+            'cancelled_checks' => $cancelled,
         ]);
 
         return ['characterId' => $character->id, 'revision' => $character->revision, 'concentrationId' => $concentration->id];

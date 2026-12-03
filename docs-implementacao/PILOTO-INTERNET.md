@@ -1,5 +1,7 @@
 # Piloto temporario pela internet
 
+O Ciclo 6 substituiu o modo de execução abaixo pelo [runbook do beta isolado](../docs/deployment/BETA_RUNBOOK.md). O procedimento 4D permanece como registro histórico. O launcher atual exige preflight, base e storage próprios e autorização para um túnel restrito por emails individuais.
+
 ## Estado após a revisão 4D
 
 Nenhum túnel foi iniciado na 4D. O procedimento abaixo permanece disponível, condicionado à troca das três senhas e revisão de privacidade/senha/participantes da mesa, ainda sem confirmação do responsável (OPERACAO-4A.md). As migrations 4B/4C já foram aplicadas após backup verificado. A importação agora exige GD PNG/WebP e subprocesso CLI; o script configura essas dependências somente nos processos do Freecast e restaura as variáveis ao terminar.

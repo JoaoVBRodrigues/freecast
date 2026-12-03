@@ -1,5 +1,9 @@
 # Progresso da implementação
 
+## Ciclo 6 · Recorte do beta privado
+
+Concentração por dano, rituais preparados, audiências de dados, administração da mesa e prévia Markdown entraram nesta rodada. Mapas preservam DD2VTT e as ferramentas atuais. Paredes, portas, luz e visão individual seguem no pós-beta. [Resultado e evidências](../docs/audit/CYCLE_06_REPORT.md).
+
 ## Ciclo 5 · Automação, biblioteca e grupos (2/12/2026)
 
 O recorte acrescenta dano e cura de magias salvas com concentração vinculada, iniciativa coletiva com desempate, vínculos de mapa e ficha, conversa em grupo privado e macros estruturadas v1. Resultados de testes e etapas pendentes constam no [relatório do Ciclo 5](../docs/audit/CYCLE_05_REPORT.md).

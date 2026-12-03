@@ -71,8 +71,8 @@ export function useRoomEventRecovery(
         if (request.signal.aborted || event.roomId !== roomId) return;
         const lastSequence = cursor[event.stream];
         if (event.sequence <= lastSequence) return;
-        if (event.sequence !== lastSequence + 1) {
-            // Advance only after the missing prefix is recovered.
+        if (event.type === 'dice.changed' || event.type === 'room.restricted.changed' || event.sequence !== lastSequence + 1) {
+            // Restricted frames and gaps require an authorized HTTP replay.
             if (recovering) anotherPass = true;
             void recover();
             return;

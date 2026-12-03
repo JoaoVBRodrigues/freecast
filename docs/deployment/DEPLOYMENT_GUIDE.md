@@ -1,5 +1,20 @@
 # Opções de hospedagem
 
+## Ciclo 6 · Preparação e opções
+
+O beta Windows usa um checkout dedicado, PostgreSQL freecast_beta em 127.0.0.1:5436, volume do projeto Compose freecast-beta e storage do checkout separado. Start-Pilot.ps1 executa o preflight antes de iniciar o túnel e só publica mediante seleção explícita e autorização por emails individuais. A CLI verifica chave, configuração, schema, banco efetivo e storage. O proxy encaminha o handshake em /app e bloqueia /apps, a API de publicação do Reverb. O restante do Laravel usa o document root public. PostgreSQL, publicador Reverb, worker e scheduler permanecem internos. [Runbook](BETA_RUNBOOK.md) · [Checklist](BETA_CHECKLIST.md).
+
+| Opção | Custos e capacidade | Uso no Freecast |
+|---|---|---|
+| PC do mestre, local | O custo incremental depende de energia, internet, CPU, memória e espaço já disponíveis no PC. O processo depende de o PC permanecer ligado. | Desenvolvimento e ensaio no navegador. PostgreSQL e mídia persistentes na máquina. A sessão externa exige um ponto de acesso aprovado. |
+| PC do mestre com Quick Tunnel | Túnel temporário sem conta ou domínio e sem garantia de disponibilidade. Limite de 200 requisições simultâneas em trânsito. O hostname muda a cada sessão. | Menor preparação para sessão curta. O script exige PIN por email e usa o PC para PostgreSQL, mídia, Reverb e fila. Teste WSS e faça cópia externa após a sessão. [Cloudflare](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). |
+| Render Free | Web Service gratuito fica ocioso após 15 minutos sem tráfego, inclusive WebSocket. PostgreSQL gratuito tem 1 GB e expira em 30 dias. Disco local efêmero e serviço de worker separado sem instância gratuita. | Prévia com dados descartáveis, com adaptações de mídia e operação da fila. Para campanhas, calcule custos de persistência, banco e worker pagos. [Render Free](https://render.com/docs/free) · [Workers](https://render.com/docs/background-workers). |
+| VPS econômica | O CX23 dispõe de 2 vCPU, 4 GB de RAM e 40 GB NVMe. A tabela oficial europeia após o ajuste de junho de 2026 indica € 5,49/mês, sem tributos ou IPv4. Preço, região, disponibilidade, domínio e cópias alteram o total. | Ponto de partida para cotar uma instância estável. Linux com PHP-FPM, PostgreSQL, Reverb, worker e scheduler supervisionados. Proxy HTTPS encaminha /app e deixa banco e publicador internos. Backup de banco e mídia precisa de destino externo e ensaio de recuperação. [Recursos](https://www.hetzner.com/cloud/cost-optimized/) · [Tabela de ajuste](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/). |
+
+Para o primeiro ensaio, a opção preparada é o PC do mestre com o launcher protegido. Para fixar hostname e operar campanhas recorrentes, compare uma VPS com um túnel autenticado de hostname estável. A escolha exige autorização de publicação e, se aplicável, de contratação. A composição versionada suporta PostgreSQL em loopback. A configuração Linux de PHP-FPM, supervisor e proxy depende do host escolhido.
+
+O preflight CLI foi exercitado localmente com PostgreSQL efêmero em loopback. Uma base vazia foi recusada e a mesma base passou após aplicar as migrations. A configuração Caddy passou no validador e o cloudflared local anunciou suporte à opção de emails. HTTPS/WSS reais, PIN, dispositivos externos, abertura da campanha restaurada pela interface e operação de produção ainda precisam de validação.
+
 ## Ciclo 5 · Preparação do beta privado
 
 Esta revisão acrescenta as migrations `2026_12_02_000100_create_room_library_references`, `2026_12_02_000200_create_private_chat_groups` e `2026_12_02_000300_add_definition_to_room_macros`. A validação usa `freecast_test`. Para preparar uma instância de beta, use banco, chave, storage e credenciais próprios. Confirme o dump e a cópia de mídia por restauração, aplique as migrations na instância de beta sem seed e compile os assets com o endereço WSS dessa instância. Configure o worker da fila, os limites de upload, o scheduler, os URLs HTTPS e origens permitidas do Reverb.

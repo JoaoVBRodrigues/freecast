@@ -79,6 +79,7 @@ function rest(action: 'short-rest' | 'long-rest') {
                     <select v-model="slotLevel" aria-label="Espaço para gastar" :disabled="busy"><option :value="null" disabled>Selecione</option><option v-for="slot in slots" :key="slot.level" :value="slot.level">Nível {{ slot.level }} · {{ slot.total - slot.spent }} disponível(is)</option></select>
                 </label>
                 <button type="button" :disabled="busy || !selectedSpell || (selectedSpell.level > 0 && slotLevel === null)" @click="emit('command', { action: 'cast-spell', spell_index: spellIndex, slot_level: slotLevel })">Conjurar magia salva</button>
+                <button v-if="selectedSpell?.ritual && selectedSpell.level > 0 && selectedSpell.prepared" type="button" :disabled="busy" @click="emit('command', { action: 'cast-spell', spell_index: spellIndex, ritual: true })">Conjurar como ritual (+10 min)</button>
                 <p v-if="effectSummary" class="spell-effect-summary">{{ effectSummary }}</p>
             </div>
         </template>

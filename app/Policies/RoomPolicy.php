@@ -26,6 +26,11 @@ class RoomPolicy
             ->exists();
     }
 
+    public function administer(User $user, Room $room): bool
+    {
+        return $room->owner_id === $user->id && $this->view($user, $room);
+    }
+
     public function leave(User $user, Room $room): bool
     {
         return $room->memberships()

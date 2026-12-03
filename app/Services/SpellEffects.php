@@ -41,6 +41,7 @@ class SpellEffects
             'slot_level' => $summary['slot_level'],
             'spell_level' => $summary['spell_level'],
             'duration' => $spell['duration'] ?? '',
+            ...(($summary['ritual'] ?? false) ? ['ritual' => true] : []),
             'effect' => $effect,
             'save_dc' => $dc,
             'created_at' => now()->toIso8601String(),
@@ -87,27 +88,22 @@ class SpellEffects
         ];
     }
 
-    public function afterDamage(Room $room, RoomCharacter $target, int $damage): ?array
+    public function afterDamage(Room $room, RoomCharacter $target, int $damage, string $commandId): ?array
     {
         if ($damage < 1) {
             return null;
         }
         $concentration = RoomCharacterConcentration::query()->where('room_id', $room->id)
             ->where('room_character_id', $target->id)->where('status', 'active')->first();
-        $effects = $concentration?->effects ?? [];
-        if (! isset($effects['spell_cast_id'])) {
+        if (! $concentration) {
             return null;
         }
 
-        $dc = min(30, max(10, intdiv($damage, 2)));
-        $priorDc = $effects['pending_dc'] ?? null;
-        if ($priorDc !== null && $priorDc >= $dc) {
-            return null;
-        }
-        $effects['pending_dc'] = $dc;
+        $check = ['damage_command_id' => $commandId, 'dc' => min(30, max(10, intdiv($damage, 2)))];
+        $effects = $concentration->effectsWithChecks([...$concentration->pendingChecks(), $check]);
         $concentration->update(['effects' => $effects, 'revision' => $concentration->revision + 1]);
 
-        return ['id' => $concentration->id, 'revision' => $concentration->revision, 'prior_dc' => $priorDc];
+        return ['id' => $concentration->id, 'revision' => $concentration->revision, ...$check];
     }
 
     public function undoDamage(Room $room, RoomCharacter $target, array $concentrationChange): void
@@ -116,12 +112,11 @@ class SpellEffects
             ->where('room_character_id', $target->id)->where('status', 'active')
             ->where('revision', $concentrationChange['revision'])->find($concentrationChange['id']);
         abort_unless($concentration, 409, 'A concentração foi alterada desde a aplicação desse dano.');
-        $effects = $concentration->effects;
-        if ($concentrationChange['prior_dc'] === null) {
-            unset($effects['pending_dc']);
-        } else {
-            $effects['pending_dc'] = $concentrationChange['prior_dc'];
-        }
+        $damageCommand = $concentrationChange['damage_command_id'] ?? null;
+        $checks = $damageCommand === null
+            ? (isset($concentrationChange['prior_dc']) ? [['damage_command_id' => null, 'dc' => (int) $concentrationChange['prior_dc']]] : [])
+            : array_values(array_filter($concentration->pendingChecks(), fn (array $check) => $check['damage_command_id'] !== $damageCommand));
+        $effects = $concentration->effectsWithChecks($checks);
         $concentration->update(['effects' => $effects, 'revision' => $concentration->revision + 1]);
     }
 }

@@ -1,5 +1,9 @@
 # Paridade visual e funcional
 
+## Ciclo 6
+
+O beta usa os controles atuais de mapa e névoa manual. O mestre vê o aviso sobre a imagem de fundo integral. A ficha mostra a quantidade de testes de concentração pendentes. O compositor oferece audiência para rolagens e a biblioteca oferece prévia de documento. [Roteiro aplicável](../docs/testing/BETA_ACCEPTANCE.md).
+
 ## Ciclo 5
 
 Os controles de conjuração aparecem na ficha D&D 2024 e no cartão de magia do chat. O rastreador oferece iniciativa coletiva e ajuste de empates. **Mapas e biblioteca** inclui vínculos a mapas e fichas. O chat oferece um painel para grupos privados. O painel **Macros** permite organizar passos sem código. A comparação funcional e os limites de cobertura constam no [relatório do Ciclo 5](../docs/audit/CYCLE_05_REPORT.md).
