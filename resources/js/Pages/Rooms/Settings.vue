@@ -138,6 +138,11 @@ function changeAccess(member: Pick<Member, 'id' | 'name'>, action: 'remove' | 'b
                     </fieldset>
                 </form>
             </section>
+            <section class="form-panel" aria-labelledby="campaign-export-title">
+                <h2 id="campaign-export-title">Portabilidade da campanha</h2>
+                <p>Baixe um pacote ZIP para recuperar esta campanha em outra instalação do Freecast.</p>
+                <a class="button-secondary" :href="base + '/exportar'">Exportar campanha Freecast</a>
+            </section>
             <section class="form-panel" aria-labelledby="members-title">
                 <h2 id="members-title">Participantes</h2>
                 <p>Co-mestres conduzem a partida e gerenciam convites. O proprietário define papéis e revoga acesso.</p>

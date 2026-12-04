@@ -1,5 +1,19 @@
 # Relatório de testes
 
+## Ciclo 7 · Validação do release
+
+A repetição do baseline PHP em `freecast_test` registrou 149 testes e 1.928 asserções. Isso inclui os 8 testes unitários do codec ZIP. A primeira tentativa foi descartada por indisponibilidade inicial do PostgreSQL. Evidências de recuperação, portabilidade e aceitação integral estão no [relatório do Ciclo 7](../audit/CYCLE_07_REPORT.md).
+
+Em 4/12, a suíte PHP completa passou com 152 testes e 2.035 asserções. O ensaio de restauração passou em 32 verificações no Chromium, incluindo autorização de mídia, três logins e persistência após reiniciar a instância descartável.
+
+`BrowserArchive` passou em 38,7 segundos no mesmo ambiente isolado. A prova cobre download e importação pela interface, duas contas independentes, mesa nova, recusa ao titular original, persistência do chat e recursos da cópia.
+
+O candidato com os patches reaprovou a suíte inteira de 152 testes e 2.035 asserções e as 46 etapas aplicáveis do cenário integrado Chromium. O registro integrado usa três sessões e identifica quatro etapas pós-beta adiadas. [Aceitação](BETA_ACCEPTANCE.md).
+
+O ZIP representativo passou no Chromium em `freecast_test` e na instância isolada `freecast_beta` via Caddy HTTP em loopback. O conjunto comprovou pasta, documento com concessão restrita, macro, ficha, token, recarga e reatribuição por novo convite. [Evidências](../audit/CYCLE_07_REPORT.md#c-exportação-e-importação).
+
+As onze regressões históricas do Chromium passaram em 11,3 minutos com `RegressionBeta`. As evidências ficam em `test-results/parte4d-cycle7-regression`.
+
 ## Ciclo 6 · Consolidação para o beta privado
 
 O baseline de `23e81b8` reproduziu 133 testes PHP e 1.668 asserções. A checagem de schema consultou o desenvolvimento em modo leitura. As três migrations do Ciclo 5 estavam pendentes ali e presentes em `freecast_test`. O banco real ficou fora dos testes.

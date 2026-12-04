@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet('Prepare', 'Build', 'Serve', 'Reverb', 'Worker', 'Browser', 'Browser4A', 'Browser4B', 'Browser4C', 'Browser4D', 'Visual4D', 'Regression4D', 'CrossMap4B', 'Regression4B', 'Realtime', 'VideoSheet', 'BrowserVideo', 'RegressionVideo', 'RealtimeVideo')][string]$Action)
+param([Parameter(Mandatory=$true)][ValidateSet('Prepare', 'Build', 'Serve', 'Reverb', 'Worker', 'Browser', 'Browser4A', 'Browser4B', 'Browser4C', 'Browser4D', 'Visual4D', 'Regression4D', 'CrossMap4B', 'Regression4B', 'Realtime', 'VideoSheet', 'BrowserVideo', 'RegressionVideo', 'RealtimeVideo', 'BrowserBeta', 'BrowserArchive', 'RegressionBeta')][string]$Action)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Use-Part4ATestEnvironment.ps1')
 Set-Location $part4Root
@@ -9,13 +9,30 @@ switch ($Action) {
     'Prepare' {
         & php (Join-Path $PSScriptRoot 'test-action.php') prepare
     }
-    'Build' { npm.cmd run build }
+    'Build' { npm.cmd run build -- --configLoader runner }
     'Serve' { & (Join-Path $PSScriptRoot 'Start-Part4ATestApache.ps1') }
     'Reverb' { php artisan reverb:start --host=127.0.0.1 --port=8084 }
     'Worker' { php artisan queue:work --tries=5 --timeout=20 --sleep=1 }
     'Browser' { npx.cmd playwright test tests/Browser/characters.spec.ts tests/Browser/rooms.spec.ts tests/Browser/maps.spec.ts }
     'Browser4C' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4c'; npx.cmd playwright test tests/Browser/dd2vtt.spec.ts }
     'Browser4D' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d'; npx.cmd playwright test tests/Browser/integrated.spec.ts }
+    'BrowserBeta' {
+        $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle7-beta'
+        npx.cmd playwright test tests/Browser/beta-acceptance.spec.ts --workers=1
+    }
+    'BrowserArchive' {
+        $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle7-portability'
+        npx.cmd playwright test tests/Browser/campaign-archive.spec.ts --workers=1
+    }
+    'RegressionBeta' {
+        $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-cycle7-regression'
+        $regressions = @(
+            'characters', 'cycle2', 'cycle3', 'cycle4', 'cycle5', 'cycle5-library',
+            'cycle5-groups', 'cycle5-macros', 'cycle6-library-markdown',
+            'cycle6-roll-audiences', 'cycle6-room-administration'
+        ) | ForEach-Object { "tests/Browser/$_.spec.ts" }
+        npx.cmd playwright test @regressions --workers=1
+    }
     'Visual4D' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-references'; npx.cmd playwright test tests/Browser/visual-references.spec.ts }
     'Regression4D' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4d-regression'; npx.cmd playwright test tests/Browser/rooms.spec.ts tests/Browser/maps.spec.ts tests/Browser/dd2vtt.spec.ts }
     'Browser4B' { $env:FREECAST_TEST_OUTPUT_DIR = 'test-results/parte4b'; npx.cmd playwright test tests/Browser/map-tools.spec.ts }

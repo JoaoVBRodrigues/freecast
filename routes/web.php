@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CampaignArchiveController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MapController;
 use App\Http\Controllers\MapLibraryController;
@@ -24,11 +25,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/', HomeController::class)->name('dashboard');
     Route::get('/mesas', [RoomController::class, 'index'])->name('rooms.index');
     Route::get('/mesas/nova', [RoomController::class, 'create'])->name('rooms.create');
+    Route::get('/mesas/importar', [CampaignArchiveController::class, 'index'])->name('rooms.archive.import');
+    Route::post('/mesas/importar/previa', [CampaignArchiveController::class, 'preview'])->middleware('throttle:6,1,campaign-preview:')->name('rooms.archive.preview');
+    Route::post('/mesas/importar', [CampaignArchiveController::class, 'store'])->middleware('throttle:6,1,campaign-import:')->name('rooms.archive.store');
     Route::post('/mesas', [RoomController::class, 'store'])->name('rooms.store');
     Route::get('/mesas/{room}', [RoomController::class, 'show'])->whereNumber('room')->name('rooms.show');
     Route::post('/mesas/{room}/entrar', [RoomController::class, 'join'])->whereNumber('room')->name('rooms.join');
     Route::post('/mesas/{room}/sair', [RoomController::class, 'leave'])->whereNumber('room')->name('rooms.leave');
     Route::get('/mesas/{room}/configuracoes', [RoomAdministrationController::class, 'show'])->whereNumber('room')->name('rooms.settings');
+    Route::get('/mesas/{room}/exportar', [CampaignArchiveController::class, 'export'])->whereNumber('room')->middleware('throttle:6,1,campaign-export:')->name('rooms.archive.export');
     Route::patch('/mesas/{room}/configuracoes', [RoomAdministrationController::class, 'update'])->whereNumber('room')->middleware('throttle:30,1')->name('rooms.settings.update');
     Route::get('/mesas/{room}/participantes/estado', [RoomAdministrationController::class, 'access'])->whereNumber('room')->name('rooms.members.access');
     Route::patch('/mesas/{room}/participantes/{memberId}', [RoomAdministrationController::class, 'participants'])->whereNumber(['room', 'memberId'])->middleware('throttle:40,1')->name('rooms.members.update');

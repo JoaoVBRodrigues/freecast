@@ -1,6 +1,8 @@
 # Freecast
 
-O beta privado usa banco, armazenamento e configuração próprios. Consulte o [runbook do beta](docs/deployment/BETA_RUNBOOK.md) e o [relatório do Ciclo 6](docs/audit/CYCLE_06_REPORT.md) para o estado da validação e o fluxo de convites.
+O beta privado usa banco, armazenamento e configuração próprios. Consulte o [runbook do beta](docs/deployment/BETA_RUNBOOK.md) e o [relatório do Ciclo 7](docs/audit/CYCLE_07_REPORT.md) para o estado da validação e o fluxo de convites.
+
+O proprietário pode guardar um ZIP em **Configurações da mesa → Exportar campanha**. Para recuperar uma cópia privada, abra **Nova mesa → Importar campanha Freecast**, confirme a prévia e envie novos convites aos jogadores.
 
 > Revisão por vídeo (20/10/2026): [resultados e limites](docs-implementacao/paridade-video/VALIDACAO.md). A entrega 4D abaixo é histórica e não certifica equivalência com o vídeo. A migration aditiva `2026_10_19_000002_add_character_sheet_data` foi aplicada em `freecast`, após autorização e backup verificado, para permitir a revisão manual da ficha. Não foi aplicado seed no desenvolvimento nem alterada a APP_KEY nesta preparação. Paridade 1:1 não está concluída; recuperação das contas/mesa e limpeza seletiva continuam dependentes de confirmação/autorização do responsável.
 
@@ -12,7 +14,7 @@ Este workspace usa PostgreSQL `freecast`, em `127.0.0.1:5434`. As migrations 4B/
 
 **Preparação concluída em 20/10/2026:** a migration nova da ficha está registrada no desenvolvimento (lote 6); não é necessário reaplicá-la nem executar seed. Backup anterior à alteração: `C:\Users\João\FreecastBackups\current-video-sheet-20261020-102827`, com dump restaurado em base descartável e 135 arquivos privados verificados. Os serviços da aplicação permanecem encerrados para início manual pelos comandos abaixo. Consulte [validação e roteiro manual](docs-implementacao/paridade-video/VALIDACAO.md) e [revisão final](docs-implementacao/paridade-video/REVISAO-FINAL.md).
 
-Requisitos: PHP 8.2 com PDO PostgreSQL, Composer, Node 22/npm e Docker Desktop/PostgreSQL 17. A importação exige GD PNG/WebP no servidor e CLI, além de `proc_open`. O helper habilita a DLL já instalada somente neste processo, sem editar o `php.ini` global.
+Use PHP 8.2 com PDO PostgreSQL e Zip, Composer, Node 22/npm e Docker Desktop/PostgreSQL 17. A validação de imagens importadas usa GD PNG/WebP no servidor e no CLI, além de `proc_open`. O helper habilita a DLL instalada no processo atual. Os limites de envio ficam no [guia de implantação](docs/deployment/DEPLOYMENT_GUIDE.md).
 
 Na raiz, abra um PowerShell de trabalho:
 

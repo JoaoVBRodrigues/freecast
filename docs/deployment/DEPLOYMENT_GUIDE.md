@@ -1,5 +1,11 @@
 # Opções de hospedagem
 
+## Ciclo 7 · Recuperação e portabilidade
+
+A portabilidade precisa das extensões PHP Zip, Fileinfo e GD com suporte aos formatos usados na biblioteca. Configure `upload_max_filesize` de pelo menos 29 MiB e `post_max_size` de pelo menos 32 MiB para receber um pacote de até 28 MiB. Mantenha a pasta privada isolada por instância e inclua banco e mídias no backup integral.
+
+O [runbook do beta](BETA_RUNBOOK.md) descreve o preflight, a execução temporária e a recuperação. A [interface de exportação e importação](../audit/CYCLE_07_REPORT.md#c-exportação-e-importação) serve à portabilidade entre instâncias.
+
 ## Ciclo 6 · Preparação e opções
 
 O beta Windows usa um checkout dedicado, PostgreSQL freecast_beta em 127.0.0.1:5436, volume do projeto Compose freecast-beta e storage do checkout separado. Start-Pilot.ps1 executa o preflight antes de iniciar o túnel e só publica mediante seleção explícita e autorização por emails individuais. A CLI verifica chave, configuração, schema, banco efetivo e storage. O proxy encaminha o handshake em /app e bloqueia /apps, a API de publicação do Reverb. O restante do Laravel usa o document root public. PostgreSQL, publicador Reverb, worker e scheduler permanecem internos. [Runbook](BETA_RUNBOOK.md) · [Checklist](BETA_CHECKLIST.md).

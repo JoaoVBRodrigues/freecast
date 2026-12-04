@@ -59,6 +59,7 @@ const submit = () => form.post('/mesas');
                     </div>
 
                     <div class="form-actions">
+                        <Link class="button-secondary" href="/mesas/importar">Importar campanha Freecast</Link>
                         <Link class="button-secondary" href="/mesas">Cancelar</Link>
                         <button class="button-primary" :disabled="form.processing" type="submit">
                             {{ form.processing ? 'Criando…' : 'Criar mesa' }}

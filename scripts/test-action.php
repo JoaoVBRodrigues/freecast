@@ -24,6 +24,10 @@ try {
         case 'assert':
             echo "Isolation verified in PHP: PostgreSQL freecast_test, exclusive test storage, validation runtime.\n";
             break;
+        case 'seed-restore-smoke':
+            (require __DIR__.'/seed-restore-smoke-fixture.php')();
+            echo "Synthetic campaign and PNG prepared in the isolated browser environment.\n";
+            break;
         default:
             throw new RuntimeException('Unknown test action.');
     }

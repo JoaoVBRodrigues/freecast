@@ -62,7 +62,7 @@ class RoomAdministrationController extends Controller
             function (string $commandId) use ($room, $data, $password, $sync) {
                 $locked = $this->assertRevision($room, $data);
                 $isPublic = (bool) $data['is_public'];
-                if (! $isPublic && $password === null && ! $locked->password_hash) {
+                if ($locked->is_public && ! $isPublic && $password === null) {
                     throw ValidationException::withMessages(['password' => 'Informe a senha de entrada da mesa privada.']);
                 }
                 $locked->update([

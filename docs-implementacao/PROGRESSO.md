@@ -1,5 +1,9 @@
 # Progresso da implementação
 
+## Ciclo 7 · Release candidate
+
+Entraram o ZIP de campanha pela interface, a validação do pacote antes de persistir e a recriação em mesa privada com novos IDs. A cobertura funcional de recuperação e a prontidão do beta são registradas no [relatório do Ciclo 7](../docs/audit/CYCLE_07_REPORT.md).
+
 ## Ciclo 6 · Recorte do beta privado
 
 Concentração por dano, rituais preparados, audiências de dados, administração da mesa e prévia Markdown entraram nesta rodada. Mapas preservam DD2VTT e as ferramentas atuais. Paredes, portas, luz e visão individual seguem no pós-beta. [Resultado e evidências](../docs/audit/CYCLE_06_REPORT.md).

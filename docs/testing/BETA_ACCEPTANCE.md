@@ -21,3 +21,7 @@ Use três sessões Chromium independentes em uma mesa com acesso por convite. An
 - Registre o roteiro histórico de 50 etapas, a cobertura entre suítes e o cenário integrado de 46 em campos separados. Use `PASS`, `FAIL`, `BLOCKED` ou `NOT_RUN` para cada resultado aplicável.
 - Testes complementares do beta incluem concorrência de comandos, revogação em sessão aberta, recuperação de campanha pela interface, HTTPS/WSS, convite e reconexão em dispositivos independentes.
 - O histórico do Ciclo 5 conserva 46 de 50. As oito regressões do Ciclo 6 reaprovam a cobertura de 46 de 46 em múltiplos cenários. O cenário único de beta tem estado NOT_RUN. [Ciclo 5](../audit/CYCLE_05_REPORT.md) · [Ciclo 6](../audit/CYCLE_06_REPORT.md).
+
+No Ciclo 7, use `scripts/Run-Part4ATests.ps1 -Action BrowserBeta` com Apache, Reverb e worker do executor isolado. Compile com `-Action Build` para o cliente se conectar ao Reverb de teste. O teste escreve `beta-acceptance.json` e as capturas no diretório de resultados do Playwright. As ações `BrowserArchive` e `RegressionBeta` executam a portabilidade e as onze regressões históricas, respectivamente. Execute uma ação de navegador por vez neste host. O [relatório do Ciclo 7](../audit/CYCLE_07_REPORT.md) registra os resultados observados.
+
+A execução única de 4/12 aprovou 46 de 46 etapas aplicáveis em três sessões Chromium e preservou quatro etapas `DEFERRED`. Evidências em `test-results/parte4d-cycle7-beta-run10`.

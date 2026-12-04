@@ -118,6 +118,8 @@ try {
     }
 
     if ($FunctionalSmoke) {
+        # Let the source verification run even when the child reports an assertion failure.
+        $PSNativeCommandUseErrorActionPreference = $false
         & node (Join-Path $PSScriptRoot 'smoke-restored-campaign.mjs') $targetDatabase $restoredDisk
         $functionalSmokePassed = $LASTEXITCODE -eq 0
     }
@@ -161,6 +163,7 @@ try {
     privateFiles = $sourceFiles.Count
     databaseFingerprintMatched = $true
     privateSha256Matched = $true
+    sourceUnchanged = $true
     functionalSmokePassed = $functionalSmokePassed
     disposableCopiesRemoved = $true
 } | ConvertTo-Json -Compress

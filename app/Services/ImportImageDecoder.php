@@ -9,7 +9,7 @@ use Symfony\Component\Process\Process;
 /** Decode imported pixels on the server; headers and browser load are insufficient. */
 class ImportImageDecoder
 {
-    public function validate(string $bytes, int $width, int $height): void
+    public function validate(string $bytes, int $width, int $height, bool $library = false): void
     {
         if (! $this->available()) {
             throw ValidationException::withMessages(['file' => 'Importação exige PHP GD com suporte PNG e WebP no servidor.']);
@@ -26,7 +26,12 @@ class ImportImageDecoder
                 // GD scan directory explicitly for the isolated CLI decoder.
                 $scan = getenv('PHP_INI_SCAN_DIR');
                 $environment = $scan === false ? null : ['PHP_INI_SCAN_DIR' => $scan];
-                $process = new Process([$php, '-d', 'memory_limit=256M', base_path('scripts/decode-import-image.php'), (string) $width, (string) $height], base_path(), $environment, $bytes, 15);
+                $memory = $library ? '384M' : '256M';
+                $command = [$php, '-d', 'memory_limit='.$memory, base_path('scripts/decode-import-image.php'), (string) $width, (string) $height];
+                if ($library) {
+                    $command[] = '--library';
+                }
+                $process = new Process($command, base_path(), $environment, $bytes, 15);
                 $process->disableOutput();
                 $valid = $process->run() === 0;
             }

@@ -1,5 +1,20 @@
 # Desempenho do backend
 
+## Ciclo 7 · Release
+
+Em 4/12/2026, o benchmark final em `freecast_test` passou com 38 asserções, um aquecimento e três amostras por leitura. Usou PHP 8.2.12 e PostgreSQL 17.11 com os serviços de navegador e a compilação encerrados.
+
+| Leitura | SQL | Bytes | p50 | p95 |
+|---|---:|---:|---:|---:|
+| 50 mensagens recentes | 4 | 18.560 | 22,33 ms | 27,70 ms |
+| 50 mensagens no meio do histórico | 4 | 18.557 | 19,87 ms | 20,84 ms |
+| Biblioteca com 1.000 imagens | 6 | 161.350 | 131,47 ms | 175,60 ms |
+| Cena com 100 tokens e 1.000 imagens | 11 | 192.828 | 143,40 ms | 493,83 ms |
+
+As consultas repetiram o Ciclo 6. O p95 observado baixou nas duas leituras de chat e subiu na biblioteca e na cena. A primeira medição do Ciclo 7, feita durante a compilação, registrou p95 de 180,52, 88,31, 557,30 e 632,09 ms, respectivamente. A variação e a amostra curta limitam a interpretação. O bundle principal de teste ficou em 599,11 kB minificados e 194,99 kB com gzip. O aviso do Vite para chunks acima de 500 kB permanece. [Relatório do Ciclo 7](../audit/CYCLE_07_REPORT.md).
+
+No ensaio ocioso de 12 segundos do Chromium, as três sessões fizeram 1, 1 e 2 chamadas de eventos e duas chamadas de fichas por sessão. A medição usa a regressão do Ciclo 4C com o candidato atualizado.
+
 ## Ciclo 6 · Leituras e concorrência
 
 O benchmark em `freecast_test` passou com 38 asserções, um aquecimento e três amostras por caminho. Usou PHP 8.2.12 e PostgreSQL 17.11, com os serviços e o build encerrados.

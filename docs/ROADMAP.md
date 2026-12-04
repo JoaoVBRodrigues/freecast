@@ -17,10 +17,12 @@ Cada fatia usa os critérios de aceitação da [matriz](FEATURE_MATRIX.md). A or
 
 ## Prioridades para o beta privado
 
+O [relatório do Ciclo 7](audit/CYCLE_07_REPORT.md) acompanha os bloqueadores do release. A portabilidade de `LIB-12` segue o recorte de ZIP do Freecast, com validação funcional e de privacidade da cópia. A infraestrutura externa depende de autorização para o piloto.
+
 1. Fechar as lacunas de uso em concentração, magias e condições. SHEET-07/08 e COM-03.
 2. Consolidar audiências, macros declarativas, organização da biblioteca e gestão de campanha e participantes. CHAT-05/06, DICE-05, §5.2, LIB-01/05/11 e ROOM-02/03.
 3. Estabilizar mapa, token, névoa manual, régua e importação DD2VTT. Testar autorização nas projeções, no replay e no acesso à mídia. A névoa manual protege a projeção de entidades, enquanto um jogador autorizado a abrir o mapa recebe a imagem de fundo integral. MAP-01/05/07/12–16.
-4. Validar a recuperação de uma campanha, executar o roteiro integrado do beta e preparar convites, HTTPS/WSS e piloto em ambiente próprio. LIB-12, ROOM-03/05/09 e §9.
+4. Preservar a recuperação e a aceitação integradas já comprovadas e validar HTTPS/WSS antes do piloto autorizado. LIB-12, ROOM-03/05/09 e §9.
 
 ### Pós-beta
 

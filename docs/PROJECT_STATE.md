@@ -2,6 +2,10 @@
 
 Referência de retomada em 3/12/2026. O produto mantém Laravel 12, Vue 3, PostgreSQL, Reverb e Konva. O Ciclo 6 partiu de `23e81b8` e prioriza uma campanha jogável no beta privado. [Relatório do Ciclo 6](audit/CYCLE_06_REPORT.md).
 
+## Ciclo 7
+
+O candidato `RC_LOCAL` parte de `d8b4790`. Em 4/12, passaram a restauração, a portabilidade ZIP em duas instâncias, as 46 etapas integradas, as onze regressões Chromium e 152 testes PHP após os patches de segurança. O preflight e o transporte HTTP/WS em loopback passaram na base beta isolada. A validação HTTPS/WSS permanece pendente. [Relatório do Ciclo 7](audit/CYCLE_07_REPORT.md).
+
 ## Mudanças desta rodada
 
 - **Ciclo 6.** A ficha D&D 2024 distingue os testes de concentração por dano e permite conjurar rituais preparados. O chat permite selecionar a audiência de rolagens. O proprietário da mesa pode alterar configurações, promover ou rebaixar co-mestres e revogar acesso. O editor de documentos inclui prévia, listas e tabelas.
@@ -53,6 +57,6 @@ O comando de migration dispensa seed. A migração `2026_11_30_000100_add_campai
 
 ## Pendências
 
-O beta usa o mapa existente, incluindo névoa manual e importação DD2VTT. Paredes, portas, iluminação, visão individual e proteção seletiva dos pixels ficam para depois. Os bloqueadores atuais incluem recuperação funcional da campanha, roteiro integrado e validação externa em HTTPS/WSS. [Roteiro de aceitação](testing/BETA_ACCEPTANCE.md).
+O beta usa o mapa existente, incluindo névoa manual e importação DD2VTT. Paredes, portas, iluminação, visão individual e proteção seletiva dos pixels ficam para depois. A restauração funcional e o roteiro integrado passaram. O piloto permanece fechado enquanto a validação HTTPS/WSS e a autorização externa estiverem pendentes. [Roteiro de aceitação](testing/BETA_ACCEPTANCE.md).
 
 [Matriz de requisitos](FEATURE_MATRIX.md) · [Roadmap](ROADMAP.md) · [Arquitetura](architecture/ARCHITECTURE.md) · [Relatório final](audit/FINAL_AUDIT.md).

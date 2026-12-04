@@ -26,10 +26,19 @@ if (PHP_SAPI === 'cli-server') {
     return require $root.'/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php';
 }
 
+if (PHP_SAPI === 'apache2handler') {
+    header('X-Freecast-Restore-Run: '.$nonce);
+
+    return;
+}
+
 require $root.'/vendor/autoload.php';
 $app = require $root.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 if (! $app->environment('production')
+    || ! hash_equals((string) getenv('APP_KEY'), (string) config('app.key'))
+    || config('app.url') !== 'http://127.0.0.1:8016'
+    || config('session.driver') !== 'file' || config('session.cookie') !== 'freecast_restore_smoke'
     || config('database.default') !== 'pgsql' || config('database.connections.pgsql.database') !== $database
     || config('database.connections.pgsql.host') !== '127.0.0.1' || (string) config('database.connections.pgsql.port') !== '5434'
     || realpath(config('filesystems.disks.local.root')) !== $media
@@ -56,6 +65,17 @@ $fixture = DB::table('room_map_objects as token')
 
 if (! $fixture) {
     exit(4);
+}
+
+$memberEmails = DB::table('room_memberships as membership')
+    ->join('users as member', 'member.id', '=', 'membership.user_id')
+    ->where('membership.room_id', $fixture->room_id)
+    ->whereIn('member.email', ['mestre@freecast.test', 'jogador@freecast.test', 'convidada@freecast.test'])
+    ->distinct()
+    ->count('member.email');
+
+if ($memberEmails !== 3) {
+    exit(6);
 }
 
 $file = realpath($media.DIRECTORY_SEPARATOR.$fixture->path);

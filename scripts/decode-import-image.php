@@ -2,12 +2,15 @@
 
 // Isolated decoder: no Laravel bootstrap, DB, filesystem writes or network.
 // GD may raise uncatchable fatal errors on malformed WebP. The caller checks exit status.
-if (! function_exists('imagecreatefromstring') || count($argv) !== 3) {
+$library = count($argv) === 4 && $argv[3] === '--library';
+if (! function_exists('imagecreatefromstring') || (count($argv) !== 3 && ! $library)) {
     exit(2);
 }
 $width = (int) $argv[1];
 $height = (int) $argv[2];
-if ($width < 200 || $height < 200 || $width > 8000 || $height > 8000 || $width * $height > 16000000) {
+$min = $library ? 1 : 200;
+$max = $library ? 8192 : 8000;
+if ($width < $min || $height < $min || $width > $max || $height > $max || (! $library && $width * $height > 16000000)) {
     exit(2);
 }
 $bytes = stream_get_contents(STDIN, 20 * 1024 * 1024 + 1);

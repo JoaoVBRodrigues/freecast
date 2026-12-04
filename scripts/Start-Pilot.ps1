@@ -376,6 +376,10 @@ try {
     Set-PilotEnvironment -Name 'PHP_INI_SCAN_DIR' -Value ([string]$env:PHP_INI_SCAN_DIR)
     Set-PilotEnvironment -Name 'PHP_PATH' -Value ([string]$env:PHP_PATH)
     . (Join-Path $PSScriptRoot 'Use-FreecastPhp.ps1') -PhpExecutable $phpPath
+    & $phpPath --ri zip *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Enable the PHP zip extension in the beta runtime before starting the pilot.'
+    }
     $appKey = Get-DotEnvValue -Name 'APP_KEY'
     $dbUsername = Get-DotEnvValue -Name 'DB_USERNAME'
     $dbPassword = Get-DotEnvValue -Name 'DB_PASSWORD'
